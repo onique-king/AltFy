@@ -1,8 +1,17 @@
-use std::{net::{SocketAddr, TcpStream}, process::Stdio, sync::OnceLock, time::{Duration, Instant}};
-use rand::{rngs::OsRng, RngCore};
+use rand::{RngCore, rngs::OsRng};
 use serde::Deserialize;
+use std::{
+    net::{SocketAddr, TcpListener, TcpStream},
+    process::Stdio,
+    sync::OnceLock,
+    time::Duration,
+};
 use tauri::{AppHandle, Emitter};
-use tokio::{io::{AsyncBufReadExt, AsyncRead, BufReader}, process::{Child, Command}, sync::Mutex};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncRead, BufReader},
+    process::{Child, Command},
+    sync::Mutex,
+};
 
 static PROCESS: OnceLock<Mutex<Option<Child>>> = OnceLock::new();
 
@@ -10,11 +19,20 @@ fn process() -> &'static Mutex<Option<Child>> {
     PROCESS.get_or_init(|| Mutex::new(None))
 }
 
-fn forward_logs<R: AsyncRead + Unpin + Send + 'static>(app: AppHandle, reader: R, stream: &'static str) {
+fn forward_logs<R: AsyncRead + Unpin + Send + 'static>(
+    app: AppHandle,
+    reader: R,
+    stream: &'static str,
+    secret: String,
+) {
     tokio::spawn(async move {
         let mut lines = BufReader::new(reader).lines();
         while let Ok(Some(line)) = lines.next_line().await {
-            let _ = app.emit("engine-log", serde_json::json!({ "engine": "tg-ws-proxy", "stream": stream, "message": line }));
+            let line = line.replace(&secret, "[hidden]");
+            let _ = app.emit(
+                "engine-log",
+                serde_json::json!({ "engine": "tg-ws-proxy", "stream": stream, "message": crate::security::redact(&line) }),
+            );
         }
     });
 }
@@ -27,21 +45,42 @@ pub struct TgProxyConfig {
     pool_size: u8,
     secret: String,
     use_cf_cdn: bool,
-    cf_priority: bool,
-    cf_server: String,
+    #[serde(default)]
+    disable_h2: bool,
+}
+
+fn validate_telegram_link(url: &str) -> Result<(), String> {
+    let (kind, params) = url
+        .strip_prefix("tg://")
+        .and_then(|s| s.split_once('?'))
+        .ok_or("Недопустимая ссылка")?;
+    let params = params
+        .strip_prefix("server=127.0.0.1&port=")
+        .ok_or("Недопустимый адрес прокси")?;
+    let (port, secret) = match params.split_once("&secret=") {
+        Some((port, secret)) => (port, Some(secret)),
+        None => (params, None),
+    };
+    if port.is_empty()
+        || !port.bytes().all(|c| c.is_ascii_digit())
+        || port.parse::<u16>().ok().filter(|p| *p > 0).is_none()
+    {
+        return Err("Недопустимый порт".into());
+    }
+    match (kind, secret) {
+        ("socks", None) => {}
+        ("proxy", Some(secret))
+            if secret.len() == 34
+                && secret.starts_with("dd")
+                && secret.bytes().all(|c| c.is_ascii_hexdigit()) => {}
+        _ => return Err("Недопустимая ссылка прокси".into()),
+    }
+    Ok(())
 }
 
 #[tauri::command]
 pub async fn open_external_url(url: String) -> Result<(), String> {
-    let (kind, params) = url.strip_prefix("tg://").and_then(|s| s.split_once('?')).ok_or("Недопустимая ссылка")?;
-    let params = params.strip_prefix("server=127.0.0.1&port=").ok_or("Недопустимый адрес прокси")?;
-    let (port, secret) = match params.split_once("&secret=") { Some((port, secret)) => (port, Some(secret)), None => (params, None) };
-    if port.is_empty() || !port.bytes().all(|c| c.is_ascii_digit()) || port.parse::<u16>().ok().filter(|p| *p > 0).is_none() { return Err("Недопустимый порт".into()); }
-    match (kind, secret) {
-        ("socks", None) => {},
-        ("proxy", Some(secret)) if secret.len() == 32 && secret.bytes().all(|c| c.is_ascii_hexdigit()) => {},
-        _ => return Err("Недопустимая ссылка прокси".into()),
-    }
+    validate_telegram_link(&url)?;
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -51,101 +90,124 @@ pub async fn open_external_url(url: String) -> Result<(), String> {
                 .raw_arg(format!("\"{url}\""))
                 .creation_flags(0x08000000)
                 .status()
-        }).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
-        if !status.success() { return Err("Не удалось открыть Telegram".into()); }
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+        if !status.success() {
+            return Err("Не удалось открыть Telegram".into());
+        }
         Ok(())
     }
     #[cfg(not(windows))]
-    { Err("Открытие Telegram поддерживается только в Windows".into()) }
+    {
+        Err("Открытие Telegram поддерживается только в Windows".into())
+    }
 }
 
-#[tauri::command]
 pub fn generate_tg_secret() -> String {
     let mut bytes = [0u8; 16];
     OsRng.fill_bytes(&mut bytes);
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-#[tauri::command]
-pub async fn check_tg_proxy_ping(port: u16) -> Result<u64, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let address = SocketAddr::from(([127, 0, 0, 1], port));
-        let start = Instant::now();
-        TcpStream::connect_timeout(&address, Duration::from_secs(2)).map_err(|e| e.to_string())?;
-        Ok(start.elapsed().as_millis() as u64)
-    }).await.map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
-pub async fn check_cf_server_ping(server: String) -> Result<u64, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        if !["1.1.1.1", "1.0.0.1"].contains(&server.as_str()) { return Err("Неизвестный сервер".into()); }
-        let address: SocketAddr = format!("{server}:443").parse().map_err(|e: std::net::AddrParseError| e.to_string())?;
-        let start = Instant::now();
-        TcpStream::connect_timeout(&address, Duration::from_secs(2)).map_err(|e| e.to_string())?;
-        Ok(start.elapsed().as_millis() as u64)
-    }).await.map_err(|e| e.to_string())?
-}
-
-const CF_SERVERS: [&str; 20] = [
-    "162.159.192.1", "162.159.193.1", "188.114.96.1", "188.114.97.1",
-    "188.114.98.1", "188.114.99.1", "104.16.132.229", "104.16.133.229",
-    "172.67.70.1", "104.18.2.1", "104.18.3.1", "104.19.192.1",
-    "104.20.1.1", "104.21.1.1", "104.22.1.1", "104.24.1.1",
-    "104.25.1.1", "104.26.1.1", "104.27.1.1", "1.1.1.1",
-];
-
-#[tauri::command]
-pub async fn ping_cf_servers() -> Result<std::collections::HashMap<String, Option<u64>>, String> {
-    let jobs: Vec<_> = CF_SERVERS.iter().map(|&server| {
-        tauri::async_runtime::spawn_blocking(move || {
-            let address: SocketAddr = format!("{server}:443").parse().expect("static IP address");
-            let start = Instant::now();
-            let ping = TcpStream::connect_timeout(&address, Duration::from_secs(2))
-                .ok().map(|_| start.elapsed().as_millis() as u64);
-            (server.to_string(), ping)
-        })
-    }).collect();
-    let mut results = std::collections::HashMap::new();
-    for job in jobs {
-        let (server, ping) = job.await.map_err(|e| e.to_string())?;
-        results.insert(server, ping);
+fn proxy_command(path: &std::path::Path, config: &TgProxyConfig) -> Command {
+    let mut command = Command::new(path);
+    command.current_dir(path.parent().unwrap())
+        .args(["-I","-B","-u","-c",
+            "import sys; from proxy.tg_ws_proxy import main; sys.argv.extend(['--secret',sys.stdin.readline().strip()]); main()",
+            "--host","127.0.0.1","--port"]).arg(config.port.to_string())
+        .arg("--pool-size").arg(config.pool_size.to_string());
+    if config.auto_dc {
+        command.arg("--dc-ip");
     }
-    Ok(results)
+    if !config.use_cf_cdn {
+        command.arg("--no-cfproxy");
+    }
+    if config.disable_h2 {
+        command.arg("--no-h2");
+    }
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(0x08000000);
+    command
+}
+
+async fn wait_for_proxy(child: &mut Child, config: &TgProxyConfig) -> Result<(), String> {
+    use tokio::io::AsyncWriteExt;
+    let mut input = child.stdin.take().ok_or("Нет канала для секрета TG-WS")?;
+    input
+        .write_all(format!("{}\n", config.secret).as_bytes())
+        .await
+        .map_err(|e| e.to_string())?;
+    input.shutdown().await.map_err(|e| e.to_string())?;
+    let addr = SocketAddr::from(([127, 0, 0, 1], config.port));
+    for _ in 0..200 {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            return Err(format!(
+                "TG-WS завершился ({status}). Проверьте журнал работы"
+            ));
+        }
+        if TcpStream::connect_timeout(&addr, Duration::from_millis(50)).is_ok() {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(80)).await;
+    }
+    Err("TG-WS не открыл локальный порт".into())
+}
+
+fn check_port(port: u16) -> Result<(), String> {
+    TcpListener::bind(("127.0.0.1", port))
+        .map(|_| ())
+        .map_err(|_| format!("Порт {port} занят. Выберите другой порт TG-WS"))
 }
 
 #[tauri::command]
 pub async fn start_tg_proxy(app: AppHandle, config: TgProxyConfig) -> Result<String, String> {
-    if config.port == 0 { return Err("Порт должен быть от 1 до 65535".into()); }
-    if ![2, 4, 6].contains(&config.pool_size) { return Err("Недопустимый размер пула".into()); }
-    if config.secret.len() != 32 || !config.secret.bytes().all(|c| c.is_ascii_hexdigit()) { return Err("Секрет должен содержать 32 hex-символа".into()); }
+    if config.port == 0 {
+        return Err("Порт должен быть от 1 до 65535".into());
+    }
+    if ![2, 4, 6].contains(&config.pool_size) {
+        return Err("Недопустимый размер пула".into());
+    }
+    if config.secret.len() != 32 || !config.secret.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err("Секрет должен содержать 32 hex-символа".into());
+    }
     let mut guard = process().lock().await;
     if let Some(child) = guard.as_mut() {
-        child.kill().await.map_err(|e| format!("Не удалось остановить прокси: {e}"))?;
+        child
+            .kill()
+            .await
+            .map_err(|e| format!("Не удалось остановить прокси: {e}"))?;
     }
     *guard = None;
+    check_port(config.port)?;
     let path = crate::downloader::ensure_binary(&app, "tg-ws-proxy.exe").await?;
-    let mut command = Command::new(path);
-    command.arg("--port").arg(config.port.to_string())
-        .arg("--pool-size").arg(config.pool_size.to_string())
-        .arg("--secret").arg(&config.secret);
-    if config.auto_dc { command.arg("--auto-dc"); }
-    if config.use_cf_cdn { command.arg("--use-cf-cdn"); }
-    if config.cf_priority { command.arg("--cf-priority"); }
-    if !config.cf_server.is_empty() { command.arg("--cf-server").arg(&config.cf_server); }
-    command.stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
-    #[cfg(windows)]
-    command.creation_flags(0x08000000);
-    let mut child = command.spawn().map_err(|e| format!("Не удалось запустить tg-ws-proxy: {e}"))?;
-    if let Some(stdout) = child.stdout.take() { forward_logs(app.clone(), stdout, "stdout"); }
-    if let Some(stderr) = child.stderr.take() { forward_logs(app, stderr, "stderr"); }
+    let port = config.port;
+    check_port(port)?;
+    let mut child = proxy_command(&path, &config)
+        .spawn()
+        .map_err(|e| format!("Не удалось запустить TG-WS: {e}"))?;
+    if let Some(stdout) = child.stdout.take() {
+        forward_logs(app.clone(), stdout, "stdout", config.secret.clone());
+    }
+    if let Some(stderr) = child.stderr.take() {
+        forward_logs(app, stderr, "stderr", config.secret.clone());
+    }
+    wait_for_proxy(&mut child, &config).await?;
     *guard = Some(child);
     Ok("TG-WS Proxy запущен".into())
 }
 
 pub fn stop_tg_proxy_on_exit() {
     if let Ok(mut guard) = process().try_lock() {
-        if let Some(child) = guard.as_mut() { let _ = child.start_kill(); }
+        if let Some(child) = guard.as_mut() {
+            let _ = child.start_kill();
+        }
         *guard = None;
     }
 }
@@ -154,7 +216,10 @@ pub fn stop_tg_proxy_on_exit() {
 pub async fn stop_tg_proxy() -> Result<(), String> {
     let mut guard = process().lock().await;
     if let Some(child) = guard.as_mut() {
-        child.kill().await.map_err(|e| format!("Не удалось остановить прокси: {e}"))?;
+        child
+            .kill()
+            .await
+            .map_err(|e| format!("Не удалось остановить прокси: {e}"))?;
     }
     *guard = None;
     Ok(())
@@ -171,4 +236,58 @@ pub async fn get_tg_proxy_status() -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+pub(crate) fn test_listener(path: &std::path::Path) {
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let config = TgProxyConfig {
+        port,
+        secret: generate_tg_secret(),
+        pool_size: 2,
+        auto_dc: true,
+        use_cf_cdn: false,
+        disable_h2: false,
+    };
+    tauri::async_runtime::block_on(async {
+        let mut child = proxy_command(path, &config).spawn().unwrap();
+        let ready = wait_for_proxy(&mut child, &config).await;
+        if ready.is_err() {
+            let _ = child.start_kill();
+            let out = child.wait_with_output().await.unwrap();
+            panic!(
+                "{ready:?} {}",
+                String::from_utf8_lossy(&out.stderr).replace(&config.secret, "***")
+            );
+        }
+        child.kill().await.unwrap();
+    });
+    assert!(TcpListener::bind(("127.0.0.1", port)).is_ok());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reject_busy_port() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert!(check_port(port).is_err());
+        drop(listener);
+        assert!(check_port(port).is_ok());
+    }
+    #[test]
+    fn telegram_link() {
+        let key = generate_tg_secret();
+        let link = format!("tg://proxy?server=127.0.0.1&port=1443&secret=dd{key}");
+        assert!(validate_telegram_link(&link).is_ok());
+        assert!(validate_telegram_link(&link.replace("secret=dd", "secret=")).is_err());
+        assert!(validate_telegram_link(&link.replace("1443", "0")).is_err());
+        assert!(validate_telegram_link(&link.replace("127.0.0.1", "example.com")).is_err());
+        assert!(validate_telegram_link(&(link + "&other=1")).is_err());
+    }
 }

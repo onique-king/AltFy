@@ -11,3 +11,25 @@ opencode.json
 
 AGENTS.md
 CLAUDE.md
+
+# Local settings, subscriptions and runtime data
+settings.json
+subscriptions.json
+config.json
+vpn-state.json
+dpi-state.json
+.env
+.env.*
+!.env.example
+*.log
+*.log.*
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.tmp
+*.temp
+*.part
+.altfy-zapret-*.bat

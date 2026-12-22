@@ -17,7 +17,7 @@ fn zapret_preset() -> &'static Mutex<Option<String>> { ZAPRET_PRESET.get_or_init
 const BYEDPI_ENDPOINT: &str = "socks5h://127.0.0.1:10801";
 fn processes() -> &'static Mutex<Vec<Child>> { PROCESSES.get_or_init(|| Mutex::new(Vec::new())) }
 pub fn byedpi_active() -> bool { BYEDPI_ACTIVE.load(Ordering::Relaxed) }
-fn log(app: &AppHandle, stream: &str, message: impl AsRef<str>) { let _ = app.emit("engine-log", serde_json::json!({"engine":"dpi","stream":stream,"message":message.as_ref()})); }
+fn log(app: &AppHandle, stream: &str, message: impl AsRef<str>) { let _ = app.emit("engine-log", serde_json::json!({"engine":"dpi","stream":stream,"message":crate::security::redact(message.as_ref())})); }
 fn fail(app: &AppHandle, message: &str, toast: bool) { log(app, "stderr", message); if toast { let _ = app.emit("engine-error", serde_json::json!({"engine":"zapret","message":message})); } }
 
 #[tauri::command]
@@ -138,8 +138,8 @@ fn prepare_lists(dir: &Path) -> Result<(), String> {
 }
 
 fn pipe(child: &mut Child, app: &AppHandle, engine: &'static str) {
-    if let Some(out) = child.stdout.take() { let a = app.clone(); tauri::async_runtime::spawn(async move { let mut r = BufReader::new(out).lines(); while let Ok(Some(s)) = r.next_line().await { let _ = a.emit("engine-log", serde_json::json!({"engine":engine,"stream":"stdout","message":s})); } }); }
-    if let Some(err) = child.stderr.take() { let a = app.clone(); tauri::async_runtime::spawn(async move { let mut r = BufReader::new(err).lines(); while let Ok(Some(s)) = r.next_line().await { let _ = a.emit("engine-log", serde_json::json!({"engine":engine,"stream":"stderr","message":s})); let _ = a.emit("engine-error", serde_json::json!({"engine":engine,"message":s})); } }); }
+    if let Some(out) = child.stdout.take() { let a = app.clone(); tauri::async_runtime::spawn(async move { let mut r = BufReader::new(out).lines(); while let Ok(Some(s)) = r.next_line().await { let _ = a.emit("engine-log", serde_json::json!({"engine":engine,"stream":"stdout","message":crate::security::redact(&s)})); } }); }
+    if let Some(err) = child.stderr.take() { let a = app.clone(); tauri::async_runtime::spawn(async move { let mut r = BufReader::new(err).lines(); while let Ok(Some(s)) = r.next_line().await { let _ = a.emit("engine-log", serde_json::json!({"engine":engine,"stream":"stderr","message":crate::security::redact(&s)})); let _ = a.emit("engine-error", serde_json::json!({"engine":engine,"message":crate::security::redact(&s)})); } }); }
 }
 
 fn ensure_domains(path: &Path, domains: &[&str]) -> Result<(), String> {
@@ -222,10 +222,12 @@ async fn spawn_bat_with_options(app: &AppHandle, path: &Path, dir: &Path, label:
             text = text.replace("ipset-all.txt", "ipset-any.txt");
         }
     }
-    let script = dir.join(format!(".altfy-zapret-{}.bat", NEXT_SCRIPT.fetch_add(1, Ordering::Relaxed)));
+    let filename = format!(".altfy-zapret-{}.bat", NEXT_SCRIPT.fetch_add(1, Ordering::Relaxed));
+    let script = dir.join(&filename);
     std::fs::write(&script, clean_bat(&text)).map_err(|e| e.to_string())?;
-    let mut cmd = Command::new("cmd");
-    cmd.args(["/C", clean_path(&script).as_str()]).current_dir(dir);
+    // Keep installation paths out of the BAT interpreter's command line.
+    let mut cmd = Command::new("cmd.exe");
+    cmd.args(["/D", "/C"]).arg(format!(r".\{filename}")).current_dir(dir);
     #[cfg(windows)]
     cmd.as_std_mut().creation_flags(0x08000000);
     let result = spawn_checked(app, cmd, label, toast).await;
@@ -242,7 +244,7 @@ async fn kill_winws() {
     }
 
     let mut cmd = Command::new("taskkill");
-    cmd.args(["/F", "/IM", "winws.exe", "/T"]);
+    cmd.args(["/F", "/IM", "winws.exe", "/IM", "winws2.exe", "/T"]);
     #[cfg(windows)]
     cmd.as_std_mut().creation_flags(0x08000000);
     let _ = cmd.status().await;
@@ -256,7 +258,7 @@ pub fn stop_winws_on_exit() {
         }
     }
     let mut cmd = std::process::Command::new("taskkill");
-    cmd.args(["/F", "/IM", "winws.exe", "/T"]);
+    cmd.args(["/F", "/IM", "winws.exe", "/IM", "winws2.exe", "/T"]);
     #[cfg(windows)]
     cmd.creation_flags(0x08000000);
     let _ = cmd.status();
@@ -530,8 +532,17 @@ pub async fn get_system_dns()->Result<serde_json::Value,String>{
 
 #[tauri::command]
 pub async fn set_system_dns(interface:String, address:Option<String>)->Result<String,String>{
- let command=if let Some(address)=address { format!("Set-DnsClientServerAddress -InterfaceAlias '{}' -ServerAddresses '{}' -ErrorAction Stop",interface.replace('\'',"''"),address.replace('\'',"''")) } else { format!("Set-DnsClientServerAddress -InterfaceAlias '{}' -ResetServerAddresses -ErrorAction Stop",interface.replace('\'',"''")) };
- let output=Command::new("powershell").args(["-NoProfile","-NonInteractive","-Command",&command]).output().await.map_err(|e|e.to_string())?;
+ if interface.trim().is_empty() || interface.contains(char::is_control) { return Err("Не выбран сетевой интерфейс".into()); }
+ let mut cmd = Command::new("powershell.exe");
+ cmd.env("ALTFY_INTERFACE", interface);
+ let script = if let Some(address) = address {
+     let ip = address.trim().parse::<std::net::IpAddr>().map_err(|_| "Укажите IP-адрес DNS-сервера")?;
+     cmd.env("ALTFY_DNS", ip.to_string());
+     "Set-DnsClientServerAddress -InterfaceAlias $env:ALTFY_INTERFACE -ServerAddresses $env:ALTFY_DNS -ErrorAction Stop"
+ } else {
+     "Set-DnsClientServerAddress -InterfaceAlias $env:ALTFY_INTERFACE -ResetServerAddresses -ErrorAction Stop"
+ };
+ let output=cmd.args(["-NoProfile","-NonInteractive","-Command",script]).output().await.map_err(|e|e.to_string())?;
  if !output.status.success(){return Err(String::from_utf8_lossy(&output.stderr).trim().into());} Ok("DNS settings applied".into())
 }
 #[tauri::command]

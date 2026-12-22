@@ -23,7 +23,11 @@ export default function CustomSelect({ value, options, onChange, className = "",
     if (!open) return;
     const updatePosition = () => {
       const rect = trigger.current?.getBoundingClientRect();
-      if (rect) setMenuPosition({ top: rect.bottom + 7, left: rect.left, width: rect.width });
+      if (!rect) return;
+      const height = menu.current?.offsetHeight ?? 0;
+      const below = rect.bottom + 6;
+      const top = below + height > window.innerHeight - 8 ? rect.top - height - 6 : below;
+      setMenuPosition({ top: Math.max(8, top), left: rect.left, width: rect.width });
     };
     updatePosition();
     window.addEventListener("resize", updatePosition);
@@ -35,7 +39,7 @@ export default function CustomSelect({ value, options, onChange, className = "",
       const target = event.target as Node;
       if (!root.current?.contains(target) && !menu.current?.contains(target)) setOpen(false);
     };
-    const key = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); if (event.key === "ArrowDown" || event.key === "ArrowUp") { if (!open) { event.preventDefault(); setOpen(true); } } };
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); if (event.key === "ArrowDown" || event.key === "ArrowUp") { if (!open && event.target === trigger.current) { event.preventDefault(); setOpen(true); } } };
     document.addEventListener("pointerdown", close);
     document.addEventListener("keydown", key);
     return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", key); };

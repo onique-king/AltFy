@@ -1,1 +1,43 @@
-.tg-page .tg-status-card{min-height:0}.tg-page .tg-large-icon{background:#8b5cf61c;color:#8b5cf6}.tg-page .tg-power{top:76px;bottom:auto}.tg-ping{color:var(--muted);font-size:11px;font-weight:700}.tg-actions{display:flex;gap:8px;margin-top:14px}.tg-actions button,.tg-test{min-height:38px;display:flex;flex:1;align-items:center;justify-content:center;gap:7px;border-radius:10px;background:var(--subtle);color:var(--text);font-size:10px;font-weight:800}.tg-status-card .tg-actions button:first-child{background:#8b5cf6;color:white}.tg-actions button:disabled,.tg-test:disabled{opacity:.5}.tg-settings h2{margin:0 0 8px;font-size:13px;font-weight:800}.tg-row{min-height:46px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--border);font-size:10px;font-weight:700}.tg-row input{appearance:none;flex:none;width:38px;height:22px;padding:2px;border-radius:20px;background:var(--subtle);cursor:pointer}.tg-row input:before{content:"";display:block;width:18px;height:18px;border-radius:50%;background:white;box-shadow:0 1px 4px #0003;transition:transform .2s}.tg-row input:checked{background:#8b5cf6}.tg-row input:checked:before{transform:translateX(16px)}.tg-row input:disabled{opacity:.55}.tg-row select{max-width:58%;border:0;background:var(--surface);color:#8b5cf6;font-size:10px;font-weight:700}.tg-pool{display:flex;flex-direction:column;gap:9px;padding-top:12px;border-top:1px solid var(--border);font-size:10px;font-weight:700}.tg-pool div{display:flex;padding:3px;border-radius:10px;background:var(--subtle)}.tg-pool button{flex:1;padding:8px;border-radius:8px;color:var(--muted)}.tg-pool button.selected{background:#8b5cf6;color:white}.tg-pool button:disabled{opacity:.6}.tg-port-input button{display:grid;place-items:center;color:var(--muted)}.tg-test{width:100%;margin-top:8px;color:#8b5cf6}.tg-notice{padding:9px 12px;border-radius:10px;background:#8b5cf61c;color:#8b5cf6;font-size:11px}
+.tg-page .card { position: relative; padding: 16px; }
+.tg-page .enabled { border-color: var(--line); }
+.tg-status-card { display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
+.tg-status-top, .tg-actions, .tg-row, .tg-port-input, .tg-pool div, .tg-actions button {
+  display: flex; align-items: center; gap: 8px;
+}
+.tg-status-top, .tg-row { justify-content: space-between; }
+.tg-ping, .tg-status-copy p, .tg-port-input span, .tg-port-input button { color: var(--muted); }
+.tg-status-copy h1 { font-size: 19px; font-weight: 600; }
+.tg-status-copy p { margin-top: 4px; font-variant-numeric: tabular-nums; }
+.tg-power { position: absolute; top: 45%; right: 16px; }
+.tg-actions button { flex: 1; }
+.tg-status-card .tg-actions button:first-child { flex: 1.7; }
+.tg-actions button:hover:enabled { filter: brightness(1.12); }
+.tg-settings h2 { margin-bottom: 9px; }
+.tg-row { min-height: 45px; border-top: 1px solid var(--border); }
+.tg-row small { font-size: 12px; }
+.tg-pool, .tg-port-label { display: flex; flex-direction: column; gap: 7px; }
+.tg-port-label { margin-bottom: 14px; }
+.tg-port-input input { min-width: 0; flex: 1; background: transparent; outline: none; }
+.tg-port-input:focus-within { border-color: var(--line); }
+.tg-pool { border-top: 1px solid var(--border); padding-top: 10px; }
+.tg-pool div { padding: 3px; border-radius: var(--control-radius); background: var(--bg); }
+.tg-pool button { flex: 1; border-radius: calc(var(--control-radius) - 2px); padding: 5px; color: var(--muted); }
+.tg-pool button.selected { background: var(--tint); color: var(--accent-text); }
+.tg-servers { display: flex; flex-direction: column; }
+.tg-servers button.tg-row { padding-block: 8px; }
+.tg-servers button.tg-row:hover { background: var(--subtle); }
+
+@media (max-height: 620px) {
+  .page.tg { padding-block: 18px; }
+
+  .tg-page .tg-row { min-height: 39px; }
+  .tg-page .tg-port-label { gap: 4px; margin-bottom: 8px; }
+  .tg-page .tg-pool { gap: 4px; padding-top: 6px; }
+  .tg-page .tg-port-input { padding-block: 6px; }
+}
+@media (max-height: 550px) {
+  .page.tg { padding-block: 12px; }
+
+  .tg-page .tg-row { min-height: 35px; }
+  .tg-page .tg-settings h2 { margin-bottom: 6px; }
+}

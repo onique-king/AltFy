@@ -3,13 +3,17 @@ mod tg_proxy;
 mod dpi;
 mod vpn;
 mod settings;
+mod telemetry;
+mod security;
+mod guard;
+#[cfg(windows)]
+mod proxy_settings;
 
 use tauri::{menu::{Menu, MenuItem}, tray::TrayIconBuilder, Manager, WindowEvent};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 
-const DEFAULT_MINIMIZE_TO_TRAY: bool = true;
 
 fn stop_all() {
     let _ = vpn::disconnect_vpn();
@@ -17,13 +21,6 @@ fn stop_all() {
     tg_proxy::stop_tg_proxy_on_exit();
 }
 
-fn kill_process(image: &str) {
-    let mut command = Command::new("taskkill.exe");
-    command.args(["/F", "/T", "/IM", image]);
-    #[cfg(windows)]
-    command.creation_flags(0x08000000);
-    let _ = command.status();
-}
 
 #[cfg(windows)]
 #[tauri::command]
@@ -52,7 +49,8 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let _ = vpn::reset_system_proxy();
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn_blocking(move || vpn::reset_proxy_on_startup(handle));
             let open = MenuItem::with_id(app, "open", "Открыть AltFy", true, None::<&str>)?;
             let stop = MenuItem::with_id(app, "stop", "Отключить всё", true, None::<&str>)?;
             let exit = MenuItem::with_id(app, "exit", "Выход", true, None::<&str>)?;
@@ -67,13 +65,10 @@ pub fn run() {
                 let hidden_window = window.clone();
                 let app_handle = app.handle().clone();
                 let _ = window.on_window_event(move |event| { if let WindowEvent::CloseRequested { api, .. } = event {
-                    let settings = settings::settings(&app_handle);
-                    if settings["minimize_to_tray"].as_bool().or_else(|| settings["minimizeToTray"].as_bool()).unwrap_or(DEFAULT_MINIMIZE_TO_TRAY) {
+                    if settings::settings(&app_handle).unwrap_or_default().minimize_to_tray {
                         api.prevent_close();
                         let _ = hidden_window.hide();
                     } else {
-                        for process in ["sing-box.exe", "winws.exe", "ciadpi.exe", "tg-ws-proxy.exe"] { kill_process(process); }
-                        let _ = vpn::reset_system_proxy();
                         stop_all();
                         api.prevent_close();
                         app_handle.exit(0);
@@ -82,7 +77,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![greet, get_running_processes, downloader::update_binary, downloader::get_binary_status, downloader::check_app_updates, vpn::check_network_diagnostics, tg_proxy::start_tg_proxy, tg_proxy::stop_tg_proxy, tg_proxy::get_tg_proxy_status, tg_proxy::generate_tg_secret, tg_proxy::check_tg_proxy_ping, tg_proxy::check_cf_server_ping, tg_proxy::ping_cf_servers, tg_proxy::open_external_url, dpi::start_byedpi_auto, dpi::stop_byedpi, dpi::start_zapret, dpi::stop_dpi, dpi::set_dpi_enabled, dpi::list_zapret_presets, dpi::get_dpi_versions, dpi::get_dpi_state, dpi::get_system_dns, dpi::set_system_dns, dpi::repair_windivert, dpi::update_ipset, dpi::update_hosts, dpi::scan_dpi_strategies, dpi::test_dpi_strategy, vpn::import_vpn_source, vpn::update_vpn_subscription, vpn::delete_vpn_item, vpn::get_vpn_state, vpn::select_vpn_server, vpn::ping_vpn_servers, vpn::connect_vpn, vpn::disconnect_vpn, vpn::get_vpn_status, settings::get_app_settings, settings::save_app_settings, settings::apply_startup_settings, settings::get_device_hwid])
+        .invoke_handler(tauri::generate_handler![telemetry::vpn_speed_test, telemetry::external_address, greet, get_running_processes, downloader::update_binary, downloader::get_binary_status, downloader::check_app_updates, vpn::check_network_diagnostics, tg_proxy::start_tg_proxy, tg_proxy::stop_tg_proxy, tg_proxy::get_tg_proxy_status, guard::kill_switch_active, security::telegram_secret, tg_proxy::open_external_url, dpi::start_byedpi_auto, dpi::stop_byedpi, dpi::start_zapret, dpi::stop_dpi, dpi::set_dpi_enabled, dpi::list_zapret_presets, dpi::get_dpi_versions, dpi::get_dpi_state, dpi::get_system_dns, dpi::set_system_dns, dpi::repair_windivert, dpi::update_ipset, dpi::update_hosts, dpi::scan_dpi_strategies, dpi::test_dpi_strategy, vpn::extract_subscription_from_page, vpn::import_vpn_source, vpn::update_vpn_subscription, vpn::delete_vpn_item, vpn::get_vpn_state, vpn::initial_vpn_server, vpn::select_vpn_server, vpn::ping_vpn_servers, vpn::connect_vpn, vpn::disconnect_vpn, vpn::get_vpn_status, settings::get_app_settings, settings::save_settings, settings::get_device_hwid])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
     app.run(|_, event| {

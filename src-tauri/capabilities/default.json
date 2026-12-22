@@ -4,8 +4,14 @@
   "description": "Capability for the main window",
   "windows": ["main"],
   "permissions": [
-    "core:default",
-    "opener:default",
-    { "identifier": "opener:allow-open-url", "allow": [{ "url": "tg://proxy?*" }] }
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        { "url": "https://github.com/onique-king/AltFy" },
+        { "url": "https://github.com/onique-king/AltFy/releases/latest" }
+      ]
+    }
   ]
 }

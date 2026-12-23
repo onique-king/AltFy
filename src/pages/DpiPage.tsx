@@ -74,7 +74,19 @@ export default function DpiPage({ byedpi, setByedpi, onComponents, strategies, o
   const applyDns = async (value:string) => { try { await invoke("set_system_dns",{interface:dnsInterface,address:value==="dhcp"?null:value==="xbox"?"176.103.130.130":value}); notify(t("DNS применён","DNS applied")); return true; } catch(error) { notify(String(error)); return false; } };
   const changeGame = (value:string) => { setGame(value); if (enabled) void action("start_zapret",{preset:items.find(x=>x.id===activeId)?.name||"general.bat",gameFilter:value,ipsetFilter:ipset}); };
   const changeIpset = (value:string) => { setIpset(value); if (enabled) void action("start_zapret",{preset:items.find(x=>x.id===activeId)?.name||"general.bat",gameFilter:game,ipsetFilter:value}); };
-  useEffect(()=>{ if (!isTauri()) return; let un:(()=>void)|undefined; void listen<{message:string}>("engine-error",({payload})=>{ if(payload?.message) { if (/windivert/i.test(payload.message)) setDriverReport(payload.message); notify(payload.message); } }).then(fn=>{un=fn;}).catch(()=>{}); return ()=>un?.(); },[]);
+  useEffect(() => {
+    if (!isTauri()) return;
+    let disposed = false;
+    const subscription = listen<{ message: string }>("engine-error", ({ payload }) => {
+      if (disposed || !payload?.message) return;
+      if (/windivert/i.test(payload.message)) setDriverReport(payload.message);
+      notify(payload.message);
+    });
+    return () => {
+      disposed = true;
+      void subscription.then(stop => stop()).catch(() => {});
+    };
+  }, []);
   useEffect(() => { if(!testing)return; let disposed=false; let unlisten:(()=>void)|undefined; setProgress(0);setCurrent("");setLive({});
     void listen<ScanProgress>("dpi-scan-progress",({payload})=>{ if(disposed)return; setCurrent(payload.name); setProgress(payload.progress); if(payload.phase==="start")return; setLive(v=>({...v,[payload.name]:{ping:payload.avg_ping_ms,services:payload.services_ok}})); if(payload.phase==="done")onStrategiesChange(previous=>previous.map(item=>item.id===payload.id?{...item,ping:payload.avg_ping_ms,services:payload.services_ok}:item)); if(payload.phase==="finished"){ setProgress(100); setTesting(false); setHasScanned(true); if(autoSelect&&payload.best_id)onActiveChange(payload.best_id); } }).then(fn=>{ if(disposed)fn(); else unlisten=fn; }).catch(()=>{});
     invoke<string[]>("list_zapret_presets").then(found=>{ if(disposed)return; const names=found.map(name=>({id:name.replace(/\.bat$/i,"").toLowerCase(),name:name.split(/[\\/]/).pop()||name,engine:"Zapret",ping:0,services:0,args:""})); if(names.length)onStrategiesChange(previous=>{const byName=new Map(previous.map(item=>[item.id,item])); return names.map(item=>({...item,...byName.get(item.id)}));}); }).catch(()=>{});

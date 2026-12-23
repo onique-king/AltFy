@@ -13,9 +13,38 @@ use tokio::{
     sync::Mutex,
 };
 
-static PROCESS: OnceLock<Mutex<Option<Child>>> = OnceLock::new();
+struct RunningProxy {
+    child: Child,
+    #[cfg(windows)]
+    _job: std::os::windows::io::OwnedHandle,
+}
 
-fn process() -> &'static Mutex<Option<Child>> {
+// Windows closes our last job handle even when AltFy crashes or is forcibly closed.
+#[cfg(windows)]
+fn proxy_job(child: &Child) -> std::io::Result<std::os::windows::io::OwnedHandle> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::System::JobObjects::*;
+    let process = child.raw_handle().ok_or_else(|| std::io::Error::other("TG-WS завершился"))?;
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    // SAFETY: CreateJobObjectW returns a new owned handle or NULL. The child
+    // and limits stay alive throughout both calls and the job is not inherited.
+    unsafe {
+        let raw = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if raw.is_null() { return Err(std::io::Error::last_os_error()); }
+        let job = OwnedHandle::from_raw_handle(raw);
+        if SetInformationJobObject(job.as_raw_handle(), JobObjectExtendedLimitInformation,
+            std::ptr::from_ref(&limits).cast(), std::mem::size_of_val(&limits) as u32) == 0
+            || AssignProcessToJobObject(job.as_raw_handle(), process) == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(job)
+    }
+}
+
+static PROCESS: OnceLock<Mutex<Option<RunningProxy>>> = OnceLock::new();
+
+fn process() -> &'static Mutex<Option<RunningProxy>> {
     PROCESS.get_or_init(|| Mutex::new(None))
 }
 
@@ -163,7 +192,10 @@ async fn wait_for_proxy(child: &mut Child, config: &TgProxyConfig) -> Result<(),
 fn check_port(port: u16) -> Result<(), String> {
     TcpListener::bind(("127.0.0.1", port))
         .map(|_| ())
-        .map_err(|_| format!("Порт {port} занят. Выберите другой порт TG-WS"))
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::AddrInUse => format!("Порт {port} занят. Выберите другой порт TG-WS"),
+            _ => format!("Не удалось открыть порт TG-WS {port}: {error}"),
+        })
 }
 
 #[tauri::command]
@@ -178,7 +210,7 @@ pub async fn start_tg_proxy(app: AppHandle, config: TgProxyConfig) -> Result<Str
         return Err("Секрет должен содержать 32 hex-символа".into());
     }
     let mut guard = process().lock().await;
-    if let Some(child) = guard.as_mut() {
+    if let Some(RunningProxy { child, .. }) = guard.as_mut() {
         child
             .kill()
             .await
@@ -192,6 +224,8 @@ pub async fn start_tg_proxy(app: AppHandle, config: TgProxyConfig) -> Result<Str
     let mut child = proxy_command(&path, &config)
         .spawn()
         .map_err(|e| format!("Не удалось запустить TG-WS: {e}"))?;
+    #[cfg(windows)]
+    let job = proxy_job(&child).map_err(|e| format!("Не удалось привязать TG-WS к AltFy: {e}"))?;
     if let Some(stdout) = child.stdout.take() {
         forward_logs(app.clone(), stdout, "stdout", config.secret.clone());
     }
@@ -199,13 +233,13 @@ pub async fn start_tg_proxy(app: AppHandle, config: TgProxyConfig) -> Result<Str
         forward_logs(app, stderr, "stderr", config.secret.clone());
     }
     wait_for_proxy(&mut child, &config).await?;
-    *guard = Some(child);
+    *guard = Some(RunningProxy { child, #[cfg(windows)] _job: job });
     Ok("TG-WS Proxy запущен".into())
 }
 
 pub fn stop_tg_proxy_on_exit() {
     if let Ok(mut guard) = process().try_lock() {
-        if let Some(child) = guard.as_mut() {
+        if let Some(RunningProxy { child, .. }) = guard.as_mut() {
             let _ = child.start_kill();
         }
         *guard = None;
@@ -215,7 +249,7 @@ pub fn stop_tg_proxy_on_exit() {
 #[tauri::command]
 pub async fn stop_tg_proxy() -> Result<(), String> {
     let mut guard = process().lock().await;
-    if let Some(child) = guard.as_mut() {
+    if let Some(RunningProxy { child, .. }) = guard.as_mut() {
         child
             .kill()
             .await
@@ -228,7 +262,7 @@ pub async fn stop_tg_proxy() -> Result<(), String> {
 #[tauri::command]
 pub async fn get_tg_proxy_status() -> bool {
     let mut guard = process().lock().await;
-    if let Some(child) = guard.as_mut() {
+    if let Some(RunningProxy { child, .. }) = guard.as_mut() {
         match child.try_wait() {
             Ok(None) => return true,
             Ok(Some(_)) => *guard = None,

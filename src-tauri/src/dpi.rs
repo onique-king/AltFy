@@ -142,7 +142,22 @@ fn prepare_lists(dir: &Path) -> Result<(), String> {
 
 fn pipe(child: &mut Child, app: &AppHandle, engine: &'static str) {
     if let Some(out) = child.stdout.take() { let a = app.clone(); tauri::async_runtime::spawn(async move { let mut r = BufReader::new(out).lines(); while let Ok(Some(s)) = r.next_line().await { let _ = a.emit("engine-log", serde_json::json!({"engine":engine,"stream":"stdout","message":crate::security::redact(&s)})); } }); }
-    if let Some(err) = child.stderr.take() { let a = app.clone(); tauri::async_runtime::spawn(async move { let mut r = BufReader::new(err).lines(); while let Ok(Some(s)) = r.next_line().await { let _ = a.emit("engine-log", serde_json::json!({"engine":engine,"stream":"stderr","message":crate::security::redact(&s)})); let _ = a.emit("engine-error", serde_json::json!({"engine":engine,"message":crate::security::redact(&s)})); } }); }
+    if let Some(err) = child.stderr.take() {
+        let a = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut lines = BufReader::new(err).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                let message = crate::security::redact(&line);
+                let _ = a.emit("engine-log", serde_json::json!({"engine":engine,"stream":"stderr","message":message}));
+                // Both engines also print normal startup and connection diagnostics on stderr.
+                let lower = message.to_ascii_lowercase();
+                if ["fatal", "error", "failed", "access denied", "не удалось", "ошибка"]
+                    .iter().any(|marker| lower.contains(marker)) {
+                    let _ = a.emit("engine-error", serde_json::json!({"engine":engine,"message":message}));
+                }
+            }
+        });
+    }
 }
 
 fn ensure_domains(path: &Path, domains: &[&str]) -> Result<(), String> {

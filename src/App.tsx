@@ -118,9 +118,12 @@ export default function App() {
   useEffect(() => {
     const show = (event: Event) => setToast({ id: Date.now() + Math.random(), message: (event as CustomEvent<string>).detail });
     window.addEventListener("altfy-toast", show);
-    let unlisten: (() => void) | undefined;
-    if (isTauri()) void listen<string>("altfy-toast", event => setToast({ id: Date.now() + Math.random(), message: event.payload })).then(stop => { unlisten = stop; });
-    return () => { window.removeEventListener("altfy-toast", show); unlisten?.(); };
+    const subscription = isTauri() ? listen<string>("altfy-toast", event =>
+      setToast({ id: Date.now() + Math.random(), message: event.payload })) : null;
+    return () => {
+      window.removeEventListener("altfy-toast", show);
+      void subscription?.then(stop => stop()).catch(() => {});
+    };
   }, []);
   useEffect(() => {
     if (!toast) return;

@@ -16,7 +16,9 @@ pub struct AppSettings {
     #[serde(alias = "custom_font")]
     pub custom_font: String,
     pub radius: u16,
+    pub motion_blur: u8,
     pub autostart: bool,
+    pub connect_with_windows: bool,
     #[serde(alias = "auto_connect")]
     pub auto_connect: bool,
     #[serde(alias = "ping_type")]
@@ -63,7 +65,9 @@ impl Default for AppSettings {
             font: "brand".into(),
             custom_font: "".into(),
             radius: 15,
+            motion_blur: 20,
             autostart: false,
+            connect_with_windows: false,
             auto_connect: false,
             ping_type: "tcp".into(),
             ping_timeout: 3,
@@ -112,6 +116,11 @@ pub fn settings(app: &AppHandle) -> Result<AppSettings, String> {
 #[tauri::command]
 pub fn get_app_settings(app: AppHandle) -> Result<AppSettings, String> { settings(&app) }
 
+#[tauri::command]
+pub fn windows_startup() -> bool {
+    std::env::args_os().any(|arg| arg == "--windows-startup")
+}
+
 #[cfg(windows)]
 fn migrate_legacy_task() -> Result<(), String> {
     // Older builds registered this executable as an ONLOGON task.
@@ -145,7 +154,7 @@ fn set_autostart(enabled: bool) -> Result<(), String> {
     if enabled {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         cmd.args(["add", KEY, "/v", "AltFy", "/t", "REG_SZ", "/d"])
-            .arg(format!("\"{}\"", exe.display())).arg("/f");
+            .arg(format!("\"{}\" --tray --windows-startup", exe.display())).arg("/f");
     } else {
         let exists = Command::new("reg.exe").creation_flags(0x08000000)
             .args(["query", KEY, "/v", "AltFy"]).output().map_err(|e| e.to_string())?;

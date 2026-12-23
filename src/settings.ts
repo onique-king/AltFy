@@ -28,7 +28,9 @@ export type AppSettings = {
   font: keyof typeof fonts;
   customFont: string;
   radius: number;
+  motionBlur: number;
   autostart: boolean;
+  connectWithWindows: boolean;
   autoConnect: boolean;
   pingType: "tcp" | "icmp" | "get" | "head";
   pingTimeout: number;
@@ -61,7 +63,9 @@ export const defaults: AppSettings = {
   font: "brand",
   customFont: "",
   radius: 15,
+  motionBlur: 20,
   autostart: false,
+  connectWithWindows: false,
   autoConnect: false,
   pingType: "tcp",
   pingTimeout: 3,
@@ -106,6 +110,7 @@ function loadSettings(disk: Partial<AppSettings> = {}): AppSettings {
       font: Object.keys(fonts).includes(saved.font) ? saved.font : defaults.font,
       customFont: typeof saved.customFont === "string" ? saved.customFont : "",
       radius: Number.isInteger(saved.radius) && saved.radius >= 1 && saved.radius <= 30 ? saved.radius : defaults.radius,
+      motionBlur: Number.isInteger(saved.motionBlur) && saved.motionBlur >= 0 && saved.motionBlur <= 100 ? saved.motionBlur : defaults.motionBlur,
       mode: saved.mode === "proxy" ? "proxy" : defaults.mode,
       minimizeToTray: saved.minimizeToTray ?? defaults.minimizeToTray,
       routing: ["system", "direct_apps", "vpn_apps"].includes(saved.routing) ? saved.routing : defaults.routing,
@@ -131,9 +136,10 @@ function validPort(value: number) {
 export function useAppSettings() {
   const [settings, setSettings] = useState(() => loadSettings());
   const [ready, setReady] = useState(!isTauri());
+  const [windowsStartup, setWindowsStartup] = useState(false);
   const pending = useRef(Promise.resolve());
   const persisted = useRef(settings);
-  const { theme, accent, radius, customColor, font, customFont } = settings;
+  const { theme, accent, radius, motionBlur, customColor, font, customFont } = settings;
 
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -160,6 +166,7 @@ export function useAppSettings() {
     const applyTheme = () => root.classList.toggle("dark", theme === "dark" || (theme === "system" && system.matches));
     applyTheme();
     root.style.setProperty("--radius", `${radius}px`);
+    root.style.setProperty("--motion-blur-px", `${motionBlur * .04}px`);
     if (theme === "system") system.addEventListener("change", applyTheme);
     return () => system.removeEventListener("change", applyTheme);
   }, [theme, radius]);
@@ -190,8 +197,12 @@ export function useAppSettings() {
   useLayoutEffect(() => {
     if (!isTauri()) return;
     let active = true;
-    void invoke<AppSettings>("get_app_settings").then(disk => {
+    void Promise.all([
+      invoke<AppSettings>("get_app_settings"),
+      invoke<boolean>("windows_startup").catch(() => false),
+    ]).then(([disk, atLogin]) => {
       if (!active) return;
+      setWindowsStartup(atLogin);
       persisted.current = disk;
       // Queue the write before rendering so flushSettings still waits for it.
       void saveSettings(loadSettings(disk)).catch(error => {
@@ -203,5 +214,5 @@ export function useAppSettings() {
     return () => { active = false; };
   }, []);
 
-  return { settings, saveSettings, ready, flushSettings: () => pending.current };
+  return { settings, saveSettings, ready, windowsStartup, flushSettings: () => pending.current };
 }

@@ -1,4 +1,5 @@
-.page.home:not([hidden]) { display: grid; align-content: safe center; }
+.page.home { align-content: safe center; }
+.page.home:not([hidden]) { display: grid; }
 .dashboard {
   display: grid;
   grid-template-columns: minmax(0, 38fr) minmax(0, 62fr);

@@ -113,8 +113,21 @@ pub async fn external_address(proxy: bool) -> Option<(IpAddr, String)> {
             .build()
             .ok()?
     };
+    for url in [
+        "https://www.cloudflare.com/cdn-cgi/trace",
+        "https://one.one.one.one/cdn-cgi/trace",
+    ] {
+        if let Some(address) = read_address(&client, url).await {
+            return Some(address);
+        }
+    }
+    None
+}
+
+async fn read_address(client: &reqwest::Client, url: &str) -> Option<(IpAddr, String)> {
     let trace = client
-        .get("https://www.cloudflare.com/cdn-cgi/trace")
+        .get(url)
+        .timeout(Duration::from_secs(6))
         .send()
         .await
         .ok()?
@@ -128,9 +141,8 @@ pub async fn external_address(proxy: bool) -> Option<(IpAddr, String)> {
         .find_map(|line| line.strip_prefix("ip="))?
         .parse()
         .ok()?;
-    let country = trace.lines().find_map(|line| line.strip_prefix("loc="))?;
-    if country.len() != 2 || !country.bytes().all(|c| c.is_ascii_uppercase()) {
-        return None;
-    }
+    let country = trace.lines().find_map(|line| line.strip_prefix("loc="))
+        .filter(|code| code.len() == 2 && code.bytes().all(|c| c.is_ascii_uppercase()))
+        .unwrap_or_default();
     Some((ip, country.to_owned()))
 }

@@ -4,12 +4,13 @@ use tokio::{io::{AsyncBufReadExt, BufReader}, process::{Child, Command}};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
+static BYEDPI_PROCESS: Mutex<Option<Child>> = Mutex::new(None);
 static PROCESSES: OnceLock<Mutex<Vec<Child>>> = OnceLock::new();
 static BYEDPI_ACTIVE: AtomicBool = AtomicBool::new(false);
 static ZAPRET_PRESET: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 static DPI_SERVICES_OK: AtomicUsize = AtomicUsize::new(0);
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
-struct DpiConfigState { has_configured_dpi: bool, last_zapret_enabled: bool, last_byedpi_enabled: bool, selected_preset: Option<String> }
+struct DpiConfigState { restore: Option<bool>, has_configured_dpi: bool, last_zapret_enabled: bool, last_byedpi_enabled: bool, selected_preset: Option<String> }
 fn dpi_state_path(app: &AppHandle) -> Result<PathBuf, String> { let path = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("dpi-state.json"); if let Some(parent) = path.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; } Ok(path) }
 fn load_dpi_config(app: &AppHandle) -> Result<DpiConfigState, String> { let path = dpi_state_path(app)?; if !path.is_file() { return Ok(DpiConfigState::default()); } serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string()) }
 fn save_dpi_config(app: &AppHandle, state: &DpiConfigState) -> Result<(), String> { fs::write(dpi_state_path(app)?, serde_json::to_vec_pretty(state).map_err(|e| e.to_string())?).map_err(|e| e.to_string()) }
@@ -38,7 +39,7 @@ pub async fn start_byedpi_auto(app: AppHandle) -> Result<String,String> {
     let strategy: &[&str] = match best { 0=>&[], 1=>&["--split=1"], 2=>&["--disorder=1"], 3=>&["--fake=1"], _=>&["--oob=1"] };
     let mut child=Command::new(exe).args(["-i", "127.0.0.1", "-p", "10801"]).args(strategy).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e|e.to_string())?;
     pipe(&mut child, &app, "ciadpi.exe");
-    { processes().lock().map_err(|e|e.to_string())?.push(child); }
+    *BYEDPI_PROCESS.lock().map_err(|e|e.to_string())? = Some(child);
     let address: std::net::SocketAddr = "127.0.0.1:10801".parse().map_err(|e:std::net::AddrParseError|e.to_string())?;
     let mut ready=false;
     for _ in 0..6 {
@@ -52,6 +53,7 @@ pub async fn start_byedpi_auto(app: AppHandle) -> Result<String,String> {
     }
     BYEDPI_ACTIVE.store(true, Ordering::Relaxed);
     let mut config = load_dpi_config(&app)?;
+    config.restore = Some(true);
     config.has_configured_dpi = true;
     config.last_byedpi_enabled = true;
     save_dpi_config(&app, &config)?;
@@ -64,10 +66,10 @@ pub async fn stop_byedpi(app: AppHandle) -> Result<(),String> {
     BYEDPI_ACTIVE.store(false, Ordering::Relaxed);
     let mut config = load_dpi_config(&app)?;
     config.last_byedpi_enabled = false;
+    config.restore = Some(zapret_preset().lock().is_ok_and(|preset| preset.is_some()));
     save_dpi_config(&app, &config)?;
     let _ = Command::new("taskkill").args(["/F", "/IM", "ciadpi.exe"]).output().await;
-    let mut children = { let mut guard=processes().lock().map_err(|e|e.to_string())?; std::mem::take(&mut *guard) };
-    for child in children.iter_mut() { let _=child.start_kill(); let _=child.wait().await; }
+    stop_byedpi_child();
     Ok(())
 }
 
@@ -251,7 +253,23 @@ async fn kill_winws() {
     tokio::time::sleep(Duration::from_millis(500)).await;
 }
 
+fn stop_byedpi_child() {
+    BYEDPI_ACTIVE.store(false, Ordering::Relaxed);
+    if let Ok(mut slot) = BYEDPI_PROCESS.lock() {
+        if let Some(mut child) = slot.take() { let _ = child.start_kill(); }
+    }
+}
+
+pub fn disable_restore(app: &AppHandle) -> Result<(), String> {
+    let mut config = load_dpi_config(app)?;
+    config.restore = Some(false);
+    save_dpi_config(app, &config)
+}
+
 pub fn stop_winws_on_exit() {
+    stop_byedpi_child();
+    if let Ok(mut preset) = zapret_preset().lock() { *preset = None; }
+    DPI_SERVICES_OK.store(0, Ordering::Relaxed);
     if let Ok(mut children) = processes().lock() {
         for child in children.iter_mut() {
             let _ = child.start_kill();
@@ -415,6 +433,7 @@ pub async fn scan_dpi_strategies(app: AppHandle) -> Result<serde_json::Value, St
                 if let Ok(mut current) = zapret_preset().lock() { *current = Some(name.clone()); }
                 DPI_SERVICES_OK.store(services_ok, Ordering::Relaxed);
                 let mut config = load_dpi_config(&app)?;
+                config.restore = Some(true);
                 config.has_configured_dpi = true;
                 config.last_zapret_enabled = true;
                 config.selected_preset = Some(name.clone());
@@ -495,6 +514,7 @@ pub async fn start_zapret(app:AppHandle, preset:String, game_filter:Option<Strin
         if let Ok(mut current) = zapret_preset().lock() { *current = Some(name.clone()); }
         DPI_SERVICES_OK.store(12, Ordering::Relaxed);
         let mut config = load_dpi_config(&app)?;
+        config.restore = Some(true);
         config.has_configured_dpi = true;
         config.last_zapret_enabled = true;
         config.selected_preset = Some(name.clone());
@@ -504,11 +524,32 @@ pub async fn start_zapret(app:AppHandle, preset:String, game_filter:Option<Strin
     Err(format!("Стратегия {preset} не найдена среди general*.bat"))
 }
 #[tauri::command]
-pub async fn stop_dpi(app: AppHandle)->Result<(),String>{kill_winws().await;if let Ok(mut current)=zapret_preset().lock(){*current=None;}DPI_SERVICES_OK.store(0,Ordering::Relaxed);let mut config=load_dpi_config(&app)?;config.last_zapret_enabled=false;save_dpi_config(&app,&config)?;Ok(())}
+pub async fn stop_dpi(app: AppHandle)->Result<(),String>{kill_winws().await;if let Ok(mut current)=zapret_preset().lock(){*current=None;}DPI_SERVICES_OK.store(0,Ordering::Relaxed);let mut config=load_dpi_config(&app)?;config.last_zapret_enabled=false;config.restore=Some(byedpi_active());save_dpi_config(&app,&config)?;Ok(())}
 #[tauri::command]
-pub async fn set_dpi_enabled(app: AppHandle, enabled: bool)->Result<(),String>{if enabled {let config=load_dpi_config(&app)?;if config.last_zapret_enabled {start_zapret(app.clone(),config.selected_preset.unwrap_or_else(||"general.bat".into()),None,None).await?;}if config.last_byedpi_enabled {start_byedpi_auto(app).await?;}} else {kill_winws().await;let _=Command::new("taskkill").args(["/F","/IM","ciadpi.exe"]).output().await;if let Ok(mut current)=zapret_preset().lock(){*current=None;}BYEDPI_ACTIVE.store(false,Ordering::Relaxed);DPI_SERVICES_OK.store(0,Ordering::Relaxed);}Ok(())}
+pub async fn set_dpi_enabled(app: AppHandle, enabled: bool, game_filter: Option<String>, ipset_filter: Option<String>) -> Result<(), String> {
+    if !enabled {
+        disable_restore(&app)?;
+        kill_winws().await;
+        stop_byedpi_child();
+        if let Ok(mut current) = zapret_preset().lock() { *current = None; }
+        DPI_SERVICES_OK.store(0, Ordering::Relaxed);
+        return Ok(());
+    }
+    let config = load_dpi_config(&app)?;
+    let mut errors = Vec::new();
+    if config.last_zapret_enabled {
+        let preset = config.selected_preset.unwrap_or_else(|| "general.bat".into());
+        if let Err(error) = start_zapret(app.clone(), preset, game_filter, ipset_filter).await {
+            errors.push(error);
+        }
+    }
+    if config.last_byedpi_enabled && !byedpi_active() {
+        if let Err(error) = start_byedpi_auto(app).await { errors.push(error); }
+    }
+    if errors.is_empty() { Ok(()) } else { Err(errors.join(", ")) }
+}
 #[tauri::command]
-pub fn get_dpi_state(app: AppHandle)->serde_json::Value{let preset=zapret_preset().lock().ok().and_then(|current|current.clone());let config=load_dpi_config(&app).unwrap_or_default();serde_json::json!({"running":preset.is_some()||BYEDPI_ACTIVE.load(Ordering::Relaxed),"preset":preset.or(config.selected_preset.clone()),"services_ok":DPI_SERVICES_OK.load(Ordering::Relaxed),"services_total":DPI_TARGETS.len(),"has_configured_dpi":config.has_configured_dpi,"last_zapret_enabled":config.last_zapret_enabled,"last_byedpi_enabled":config.last_byedpi_enabled,"selected_preset":config.selected_preset})}
+pub fn get_dpi_state(app: AppHandle)->serde_json::Value{let preset=zapret_preset().lock().ok().and_then(|current|current.clone());let config=load_dpi_config(&app).unwrap_or_default();serde_json::json!({"restore":config.restore,"zapret_running":preset.is_some(),"byedpi_running":byedpi_active(),"running":preset.is_some()||BYEDPI_ACTIVE.load(Ordering::Relaxed),"preset":preset.or(config.selected_preset.clone()),"services_ok":DPI_SERVICES_OK.load(Ordering::Relaxed),"services_total":DPI_TARGETS.len(),"has_configured_dpi":config.has_configured_dpi,"last_zapret_enabled":config.last_zapret_enabled,"last_byedpi_enabled":config.last_byedpi_enabled,"selected_preset":config.selected_preset})}
 #[tauri::command]
 pub fn list_zapret_presets(app:AppHandle)->Result<Vec<String>,String>{
     let dirs=[app.path().resource_dir().ok().map(|p|p.join("binaries").join("zapret")),std::env::current_exe().ok().and_then(|p|p.parent().map(|p|p.join("binaries").join("zapret"))),app.path().app_local_data_dir().ok().map(|p|p.join("binaries").join("zapret")),Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries").join("zapret"))];

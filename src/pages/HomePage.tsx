@@ -11,6 +11,7 @@ import { Flag, type VpnServer } from "./VpnPage";
 import type { DpiStrategy } from "./DpiPage";
 type Props = {
   active: boolean;
+  motionBlur: number;
   onVpn: () => void;
   onVpnToggle: () => void;
   vpnConnected: boolean;
@@ -32,7 +33,7 @@ type Props = {
   onTgEnabledChange: (enabled: boolean) => void
 };
 
-export default function HomePage({ active, onVpn, onVpnToggle, vpnConnected: connected, isConnecting, vpnMode, onModeChange, changingMode, tgPort, onTg, onDpi, vpnServer, dpiStrategies, onDpiStrategiesChange, activeDpiId, onActiveDpiChange, dpiEnabled: dpi, onDpiEnabledChange, tgEnabled: telegram, onTgEnabledChange }: Props) {
+export default function HomePage({ active, motionBlur, onVpn, onVpnToggle, vpnConnected: connected, isConnecting, vpnMode, onModeChange, changingMode, tgPort, onTg, onDpi, vpnServer, dpiStrategies, onDpiStrategiesChange, activeDpiId, onActiveDpiChange, dpiEnabled: dpi, onDpiEnabledChange, tgEnabled: telegram, onTgEnabledChange }: Props) {
   const { t } = useLanguage();
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [seconds, setSeconds] = useState(0);
@@ -118,7 +119,7 @@ export default function HomePage({ active, onVpn, onVpnToggle, vpnConnected: con
     <div className="dashboard">
       <section className="connection">
         <div className="power-stage">
-          <SpaceGlobe3D />
+          <SpaceGlobe3D motionBlur={motionBlur} />
           <div className="power-halo relative z-20 rounded-full p-6 backdrop-blur-[1px]">
             <button className={`power-button ${connected ? "connected" : ""} ${isConnecting ? "connecting" : ""}`}
               onClick={onVpnToggle} disabled={isConnecting || changingMode} aria-pressed={connected}
@@ -176,8 +177,8 @@ export default function HomePage({ active, onVpn, onVpnToggle, vpnConnected: con
           <p>{telegram ? t("Прокси включён") : t("Прокси выключен")}</p>
           <div className="service-detail"><Radio size={14} />{t("Порт")} · {validPort ? tgPort : "—"}</div>
         </article>
-        {active && <NetworkTelemetry mode={vpnMode} connected={connected}
-          pending={isConnecting || changingMode} serverId={vpnServer?.id} />}
+        <NetworkTelemetry active={active} mode={vpnMode} connected={connected}
+          pending={isConnecting || (changingMode && connected)} serverId={vpnServer?.id} />
       </section>
     </div>
     {drawerMounted &&

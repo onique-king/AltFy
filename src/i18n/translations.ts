@@ -19,7 +19,10 @@ const en: Record<string, string> = {
   "Язык": "Language",
   "Русский": "Русский",
   "Автозапуск с Windows": "Launch at Windows startup",
-  "Автоподключение при старте": "Connect VPN on startup",
+  "Автоподключение VPN с Windows": "Connect VPN at Windows sign-in",
+  "При входе в Windows AltFy подключится к последнему серверу, даже если вы отключили VPN вручную. Для этого включите автозапуск с Windows.": "AltFy connects to the last server when you sign in to Windows, even if you disconnected manually. Requires Launch at Windows startup.",
+  "Если при выходе VPN был включён, AltFy подключится к последнему серверу при следующем запуске. Автоподключение при входе в Windows настраивается отдельно.": "If VPN was on when you quit AltFy, the app reconnects to the last server on startup. Automatic connection at Windows sign-in is configured separately.",
+  "Восстанавливать VPN при запуске": "Restore VPN on startup",
   "Сворачивать в трей при закрытии": "Minimize to tray on close",
   "Масштаб интерфейса": "Interface scale",
   "Туннель и сеть (sing-box)": "Tunnel & network (sing-box)",
@@ -132,6 +135,7 @@ const en: Record<string, string> = {
   "Сначала настройте обход или проведите тест стратегий": "Configure DPI bypass or test strategies first"
 };
 const zh: Record<string, string> = {
+  "Размытие в движении": "运动模糊",
   "Основная навигация": "主导航",
   "Главная": "主页",
   "ВАШЕ ПОДКЛЮЧЕНИЕ": "您的连接",
@@ -149,7 +153,10 @@ const zh: Record<string, string> = {
   "Язык": "语言",
   "Русский": "Русский",
   "Автозапуск с Windows": "Windows 启动时运行",
-  "Автоподключение при старте": "启动时自动连接 VPN",
+  "Автоподключение VPN с Windows": "登录 Windows 时自动连接 VPN",
+  "При входе в Windows AltFy подключится к последнему серверу, даже если вы отключили VPN вручную. Для этого включите автозапуск с Windows.": "登录 Windows 时，AltFy 会连接到上次使用的服务器，即使你之前手动断开了 VPN。需开启随 Windows 启动。",
+  "Восстанавливать VPN при запуске": "启动时恢复 VPN 连接",
+  "Если при выходе VPN был включён, AltFy подключится к последнему серверу при следующем запуске. Автоподключение при входе в Windows настраивается отдельно.": "如果退出时 VPN 已开启，AltFy 将在下次启动时连接到上次使用的服务器。登录 Windows 时自动连接的选项可单独设置。",
   "Сворачивать в трей при закрытии": "关闭时最小化到托盘",
   "Масштаб интерфейса": "界面缩放",
   "Туннель и сеть (sing-box)": "隧道与网络 (sing-box)",

@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, RefreshCw, Eye, EyeOff, ShieldCheck, ShieldOff } fr
 import { useLanguage } from "../i18n/translations";
 
 type Props = {
+  active: boolean;
   mode: "tun" | "proxy";
   connected: boolean;
   pending: boolean;
@@ -51,8 +52,15 @@ function SpeedTest({ enabled }: { enabled: boolean }) {
 
 function ExternalAddress({ proxy, pending }: { proxy: boolean; pending: boolean }) {
   const { language, t } = useLanguage();
-  const [visible, setVisible] = useState(false);
-  const [address, setAddress] = useState<[string, string] | null>(null);
+  const [visible, setVisible] = useState(() => {
+    try { return localStorage.getItem("altfy-hide-ip") !== "true"; }
+    catch { return false; }
+  });
+  const toggleVisibility = () => {
+    try { localStorage.setItem("altfy-hide-ip", String(visible)); } catch { /* Storage unavailable. */ }
+    setVisible(!visible);
+  };
+  const [address, setAddress] = useState<[string, string] | null>();
   useEffect(() => {
     if (pending) return;
     let stopped = false, timer = 0;
@@ -66,29 +74,29 @@ function ExternalAddress({ proxy, pending }: { proxy: boolean; pending: boolean 
     return () => { stopped = true; window.clearTimeout(timer); };
   }, [proxy, pending]);
 
-  const country = address && new Intl.DisplayNames(language, { type: "region" }).of(address[1]);
+  const country = address?.[1] ? new Intl.DisplayNames(language, { type: "region" }).of(address[1]) : undefined;
   const label = visible ? t("Скрыть IP", "Hide IP") : t("Показать IP", "Show IP");
   return <div>
     <div className="metric-label">{t("Внешний IP", "Public IP")}
-      <button onClick={() => setVisible(!visible)} aria-label={label} title={label}>
+      <button onClick={toggleVisibility} aria-label={label} title={label}>
         {visible ? <EyeOff size={14} /> : <Eye size={14} />}
       </button>
     </div>
     <strong className="truncate" title={visible && address ? address[0] : undefined}>
-      {address ? visible ? address[0] : "•••.•••.•••.•••" : "—"}
+      {address ? visible ? address[0] : "•••.•••.•••.•••" : address === undefined ? "…" : "—"}
     </strong>
     <span className="truncate" title={country ?? undefined}>{country || "—"}</span>
   </div>;
 }
 
-export default function NetworkTelemetry({ connected, pending, mode, serverId }: Props) {
+export default function NetworkTelemetry({ active, connected, pending, mode, serverId }: Props) {
   const { t } = useLanguage();
   const protectedVpn = connected && !pending;
   const Shield = protectedVpn ? ShieldCheck : ShieldOff;
   return <article className="card telemetry">
-    <ExternalAddress key={pending ? "pending" : connected ? mode + serverId : "direct"}
-      proxy={protectedVpn} pending={pending} />
-    <SpeedTest key={protectedVpn ? mode + serverId : "off"} enabled={protectedVpn} />
+    <ExternalAddress key={connected ? serverId : "direct"}
+      proxy={protectedVpn} pending={!active || pending} />
+    <SpeedTest key={connected ? serverId : "off"} enabled={active && protectedVpn} />
     <div>
       <span className="metric-label">{t("Стек", "Stack")}</span>
       <strong>{mode === "tun" ? "TUN" : "Proxy"}</strong>

@@ -9,7 +9,7 @@ mod guard;
 #[cfg(windows)]
 mod proxy_settings;
 
-use tauri::{menu::{Menu, MenuItem}, tray::TrayIconBuilder, Manager, WindowEvent};
+use tauri::{menu::{Menu, MenuItem}, tray::TrayIconBuilder, Emitter, Manager, WindowEvent};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::process::Command;
@@ -55,13 +55,20 @@ pub fn run() {
             let stop = MenuItem::with_id(app, "stop", "Отключить всё", true, None::<&str>)?;
             let exit = MenuItem::with_id(app, "exit", "Выход", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &stop, &exit])?;
-            TrayIconBuilder::new().icon(app.default_window_icon().cloned().expect("AltFy icon is missing")).menu(&menu).show_menu_on_left_click(false).on_menu_event(|app, event| match event.id.as_ref() {
+            TrayIconBuilder::new().icon(tauri::include_image!("icons/tray.png")).menu(&menu).show_menu_on_left_click(false).on_menu_event(|app, event| match event.id.as_ref() {
                 "open" => { if let Some(window) = app.get_webview_window("main") { let _ = window.show(); let _ = window.set_focus(); } }
-                "stop" => stop_all(),
+                "stop" => {
+                    let _ = dpi::disable_restore(app);
+                    let _ = app.emit("altfy-stop-all", ());
+                    stop_all();
+                }
                 "exit" => { stop_all(); app.exit(0); }
                 _ => {}
             }).build(app)?;
             if let Some(window) = app.get_webview_window("main") {
+                if !std::env::args_os().any(|arg| arg == "--tray") {
+                    window.show()?;
+                }
                 let hidden_window = window.clone();
                 let app_handle = app.handle().clone();
                 let _ = window.on_window_event(move |event| { if let WindowEvent::CloseRequested { api, .. } = event {
@@ -77,7 +84,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![telemetry::vpn_speed_test, telemetry::external_address, greet, get_running_processes, downloader::update_binary, downloader::get_binary_status, downloader::check_app_updates, vpn::check_network_diagnostics, tg_proxy::start_tg_proxy, tg_proxy::stop_tg_proxy, tg_proxy::get_tg_proxy_status, guard::kill_switch_active, security::telegram_secret, tg_proxy::open_external_url, dpi::start_byedpi_auto, dpi::stop_byedpi, dpi::start_zapret, dpi::stop_dpi, dpi::set_dpi_enabled, dpi::list_zapret_presets, dpi::get_dpi_versions, dpi::get_dpi_state, dpi::get_system_dns, dpi::set_system_dns, dpi::repair_windivert, dpi::update_ipset, dpi::update_hosts, dpi::scan_dpi_strategies, dpi::test_dpi_strategy, vpn::extract_subscription_from_page, vpn::import_vpn_source, vpn::update_vpn_subscription, vpn::delete_vpn_item, vpn::get_vpn_state, vpn::initial_vpn_server, vpn::select_vpn_server, vpn::ping_vpn_servers, vpn::connect_vpn, vpn::disconnect_vpn, vpn::get_vpn_status, settings::get_app_settings, settings::save_settings, settings::get_device_hwid])
+        .invoke_handler(tauri::generate_handler![telemetry::vpn_speed_test, telemetry::external_address, greet, get_running_processes, downloader::update_binary, downloader::get_binary_status, downloader::check_app_updates, vpn::check_network_diagnostics, tg_proxy::start_tg_proxy, tg_proxy::stop_tg_proxy, tg_proxy::get_tg_proxy_status, guard::kill_switch_active, security::telegram_secret, tg_proxy::open_external_url, dpi::start_byedpi_auto, dpi::stop_byedpi, dpi::start_zapret, dpi::stop_dpi, dpi::set_dpi_enabled, dpi::list_zapret_presets, dpi::get_dpi_versions, dpi::get_dpi_state, dpi::get_system_dns, dpi::set_system_dns, dpi::repair_windivert, dpi::update_ipset, dpi::update_hosts, dpi::scan_dpi_strategies, dpi::test_dpi_strategy, vpn::extract_subscription_from_page, vpn::import_vpn_source, vpn::update_vpn_subscription, vpn::delete_vpn_item, vpn::get_vpn_state, vpn::initial_vpn_server, vpn::select_vpn_server, vpn::ping_vpn_servers, vpn::connect_vpn, vpn::disconnect_vpn, vpn::get_vpn_status, settings::get_app_settings, settings::windows_startup, settings::save_settings, settings::get_device_hwid])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
     app.run(|_, event| {

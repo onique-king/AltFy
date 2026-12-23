@@ -13,6 +13,7 @@
     "windows": [
       {
         "title": "AltFy",
+        "visible": false,
         "width": 900,
         "height": 600,
         "minWidth": 800,

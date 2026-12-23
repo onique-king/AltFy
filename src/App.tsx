@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Moon, Settings, Sun } from "lucide-react";
-import LiquidNavBar, { type Tab } from "./components/LiquidNavBar";
+import LiquidNavBar, { tabs, type Tab } from "./components/LiquidNavBar";
+import AltFyWordmark from "./components/AltFyWordmark";
 import HomePage from "./pages/HomePage";
 import DpiPage, { type DpiStrategy } from "./pages/DpiPage";
 import TgProxyPage, { loadTgConfig } from "./pages/TgProxyPage";
@@ -30,6 +31,18 @@ const stars = Array.from({ length: 340 }, (_, i) => {
   }} />;
 });
 
+function remembered(service: string) {
+  try { return localStorage.getItem("altfy-" + service + "-enabled") === "true"; }
+  catch { return false; }
+}
+
+function remember(service: string, enabled: boolean) {
+  try { localStorage.setItem("altfy-" + service + "-enabled", String(enabled)); }
+  catch { /* Storage may be unavailable. */ }
+}
+
+type DpiStatus = { running: boolean; zapret_running: boolean; byedpi_running: boolean; restore: boolean | null };
+
 export default function App() {
   useEffect(() => {
     const preventContextMenu = (event: MouseEvent) => event.preventDefault();
@@ -38,10 +51,18 @@ export default function App() {
   }, []);
 
   const { t } = useLanguage();
-  const [tab, setTab] = useState<Tab>("home");
+  const [tab, selectTab] = useState<Tab>("home");
+  const [backward, setBackward] = useState(false);
+  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const tabIndex = tabs.findIndex(item => item.id === tab);
+  const setTab = (next: Tab) => {
+    if (next === tab) return;
+    setBackward(tabs.findIndex(item => item.id === next) < tabIndex);
+    selectTab(next);
+  };
   const [vpnOpened, setVpnOpened] = useState(false);
   useEffect(() => { if (tab === "vpn") setVpnOpened(true); }, [tab]);
-  const { settings: prefs, saveSettings, ready, flushSettings } = useAppSettings();
+  const { settings: prefs, saveSettings, ready, windowsStartup, flushSettings } = useAppSettings();
   const updateSettings = (next: AppSettings) => void saveSettings(next).catch(error =>
     window.dispatchEvent(new CustomEvent("altfy-toast", { detail: String(error) })));
   const [systemDark, setSystemDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
@@ -69,11 +90,18 @@ export default function App() {
   const [activeDpiId, setActiveDpiId] = useState(() => { try { return localStorage.getItem("altfy-active-dpi") || "zapret"; } catch { return "zapret"; } });
   const [dpiAutoSelect, setDpiAutoSelect] = useState(() => { try { return localStorage.getItem("altfy-dpi-auto") === "true"; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem("altfy-dpi-auto", String(dpiAutoSelect)); } catch { /* Storage may be unavailable. */ } }, [dpiAutoSelect]);
-  const [dpiEnabled, setDpiEnabled] = useState(() => { try { return localStorage.getItem("altfy-dpi-enabled") === "true"; } catch { return false; } });
+  const [dpiEnabled, setDpiEnabled] = useState(false);
+  const [zapret, setZapret] = useState(false);
+  const [byedpi, setByedpi] = useState(false);
+  const syncDpi = (state: DpiStatus) => {
+    setDpiEnabled(state.running);
+    setZapret(state.zapret_running);
+    setByedpi(state.byedpi_running);
+  };
   const changeDpiEnabled = (enabled: boolean) => { dpiPollPausedUntil.current = Date.now() + 2000; setDpiEnabled(enabled); window.dispatchEvent(new Event("altfy-dpi-toggle")); };
   useEffect(() => {
     let mounted = true;
-    const refresh = async () => { if (Date.now() < dpiPollPausedUntil.current) return; try { const state = await invoke<{ running: boolean }>("get_dpi_state"); if (mounted && Date.now() >= dpiPollPausedUntil.current) setDpiEnabled(state.running); } catch { /* Backend unavailable in browser preview. */ } };
+    const refresh = async () => { if (Date.now() < dpiPollPausedUntil.current) return; try { const state = await invoke<DpiStatus>("get_dpi_state"); if (mounted && Date.now() >= dpiPollPausedUntil.current) syncDpi(state); } catch { /* Backend unavailable in browser preview. */ } };
     void refresh();
     const timer = window.setInterval(refresh, 2000);
     return () => { mounted = false; window.clearInterval(timer); };
@@ -119,6 +147,7 @@ export default function App() {
       } else await invoke("stop_tg_proxy");
       const running = await invoke<boolean>("get_tg_proxy_status");
       setTgEnabled(running);
+      if (running === enabled) remember("tg", enabled);
       return running === enabled;
     } catch (error) {
       window.dispatchEvent(new CustomEvent("altfy-toast", { detail: String(error) }));
@@ -151,7 +180,7 @@ export default function App() {
       return;
     }
     setChangingMode(true);
-    vpnPollPausedUntil.current = Date.now() + 2000;
+    vpnPollPausedUntil.current = Infinity;
     try {
       await saveSettings(next ?? { ...prefs, mode });
       if (!vpnConnected || !vpnServer) return;
@@ -164,7 +193,10 @@ export default function App() {
       updateSettings(prefs);
       window.dispatchEvent(new CustomEvent("altfy-toast", { detail: String(error) }));
       try { setVpnConnected(await invoke<boolean>("get_vpn_status")); } catch { setVpnConnected(false); }
-    } finally { setChangingMode(false); }
+    } finally {
+      vpnPollPausedUntil.current = Date.now() + 500;
+      setChangingMode(false);
+    }
   };
   const toggleVpn = async () => {
     const previous = vpnConnected;
@@ -173,7 +205,7 @@ export default function App() {
     if (!previous && !vpnServer) { setTab("vpn"); window.dispatchEvent(new CustomEvent("altfy-toast", { detail: "Сначала выберите VPN-сервер" })); return; }
     if (previous) {
       setVpnConnected(false);
-      try { await invoke("disconnect_vpn"); }
+      try { await invoke("disconnect_vpn"); remember("vpn", false); }
       catch (error) { setVpnConnected(true); window.dispatchEvent(new CustomEvent("altfy-toast", { detail: String(error) })); }
       return;
     }
@@ -183,6 +215,7 @@ export default function App() {
     try {
       await flushSettings();
       await invoke("connect_vpn", { id: vpnServer!.id });
+      remember("vpn", true);
       setVpnConnected(true);
     } catch (error) {
       setVpnConnected(false);
@@ -194,11 +227,20 @@ export default function App() {
     }
   };
   useEffect(() => { try { localStorage.setItem("altfy-dpi-strategies", JSON.stringify(dpiStrategies)); } catch { /* Storage may be unavailable. */ } }, [dpiStrategies]);
-  useEffect(() => { try { localStorage.setItem("altfy-active-dpi", activeDpiId); localStorage.setItem("altfy-dpi-enabled", String(dpiEnabled)); localStorage.setItem("altfy-tg-enabled", String(tgEnabled)); } catch { /* Storage may be unavailable. */ } }, [activeDpiId, dpiEnabled, tgEnabled]);
+  useEffect(() => { try { localStorage.setItem("altfy-active-dpi", activeDpiId); } catch { /* Storage may be unavailable. */ } }, [activeDpiId]);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") setSettings(false); };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    const subscription = listen("altfy-stop-all", () => {
+      remember("vpn", false);
+      remember("tg", false);
+    });
+    return () => { void subscription.then(stop => stop()); };
   }, []);
 
   const startupHandled = useRef(false);
@@ -206,7 +248,19 @@ export default function App() {
     if (!ready || startupHandled.current) return;
     startupHandled.current = true;
     if (!isTauri() || vpnConnecting.current) return;
-    const autoConnect = prefs.autoConnect;
+    if (remembered("tg")) void changeTgEnabled(true);
+    void (async () => {
+      const state = await invoke<DpiStatus>("get_dpi_state");
+      if (state.running || !(state.restore ?? remembered("dpi"))) return;
+      let options: { game?: string; ipset?: string } = {};
+      try { options = JSON.parse(localStorage.getItem("altfy-dpi-options") || "{}") ?? {}; }
+      catch { /* Use engine defaults. */ }
+      await invoke("set_dpi_enabled", { enabled: true, gameFilter: options.game, ipsetFilter: options.ipset });
+      syncDpi(await invoke<DpiStatus>("get_dpi_state"));
+    })().catch(error => setToast({ id: Date.now(), message: String(error) }));
+
+    const autoConnect = (windowsStartup && prefs.autostart && prefs.connectWithWindows)
+      || (prefs.autoConnect && remembered("vpn"));
     if (autoConnect) {
       vpnConnecting.current = true;
       setIsConnecting(true);
@@ -219,6 +273,7 @@ export default function App() {
       if (!autoConnect || !server) return;
       await flushSettings();
       if (!await invoke<boolean>("get_vpn_status")) await invoke("connect_vpn", { id: server.id });
+      remember("vpn", true);
       setVpnConnected(true);
     })().catch(error => setToast({ id: Date.now(), message: String(error) })).finally(() => {
       if (autoConnect) {
@@ -233,16 +288,42 @@ export default function App() {
   return <main id="app-root" className="app-shell">
     <div className="starfield" aria-hidden="true">{dark ? stars : <NetworkBackground />}</div>
     <header className="header h-12">
-      <div className="logo">Alt<span>Fy</span></div>
+      <AltFyWordmark />
       <LiquidNavBar tab={tab} onChange={setTab} />
       <div className="header-actions">
         <button className="header-button" onClick={() => setSettings(true)} aria-label={t("Настройки")} title={t("Настройки")}><Settings size={18} /></button>
         <button className="header-button" onClick={() => updateSettings({ ...prefs, theme: nextTheme })} title={themeLabel} aria-label={themeLabel}><ThemeIcon size={18} /></button>
       </div>
     </header>
-    <div className="content">
+    <svg width="0" height="0" aria-hidden="true" className="absolute">
+      <filter id="slide-trail" colorInterpolationFilters="sRGB">
+        <feGaussianBlur stdDeviation={`${prefs.motionBlur * .12} 0`} />
+      </filter>
+      <filter id="slide-tail" colorInterpolationFilters="sRGB">
+        <feGaussianBlur stdDeviation={`${prefs.motionBlur * .045} 0`} />
+      </filter>
+    </svg>
+    <div className="content" data-backward={backward} data-motion={prefs.motionBlur > 0}
+      onTouchStart={event => {
+        const touch = event.touches[0];
+        swipe.current = event.touches.length === 1 && event.currentTarget.contains(event.target as Node)
+          && !(event.target as Element).closest("input,textarea,select,button,.carousel-viewport,.power-stage,[role=dialog]")
+          ? { x: touch.clientX, y: touch.clientY } : null;
+      }}
+      onTouchCancel={() => { swipe.current = null; }}
+      onTouchEnd={event => {
+        const start = swipe.current;
+        swipe.current = null;
+        if (!start) return;
+        const touch = event.changedTouches[0];
+        const dx = touch.clientX - start.x;
+        if (Math.abs(dx) < Math.max(56, Math.abs(touch.clientY - start.y) * 2)) return;
+        const next = tabs[tabIndex + (dx < 0 ? 1 : -1)];
+        if (next) setTab(next.id);
+      }}>
       <div className="page home" hidden={tab !== "home"}>
         <HomePage active={tab === "home"}
+          motionBlur={prefs.motionBlur}
           onVpn={() => setTab("vpn")} onDpi={() => setTab("dpi")}
           vpnServer={vpnServer} vpnConnected={vpnConnected} vpnMode={prefs.mode}
           onModeChange={changeVpnMode} changingMode={changingMode}
@@ -267,7 +348,7 @@ export default function App() {
         <DpiPage onComponents={() => setTab("info")} strategies={dpiStrategies} onStrategiesChange={setDpiStrategies}
           activeId={activeDpiId} onActiveChange={setActiveDpiId}
           autoSelect={dpiAutoSelect} onAutoSelectChange={setDpiAutoSelect}
-          enabled={dpiEnabled} onEnabledChange={changeDpiEnabled}
+          enabled={zapret} onEnabledChange={setZapret} byedpi={byedpi} setByedpi={setByedpi}
         />
       </div>
       <div className="page tg" hidden={tab !== "tg"}>

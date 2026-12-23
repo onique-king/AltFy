@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useLanguage } from "../i18n/translations";
+import AltFyWordmark from "../components/AltFyWordmark";
 import { Check, Copy, ExternalLink, Heart, RefreshCw, Star, Terminal, Trash2, X } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import "./InfoPage.css";
@@ -137,7 +138,7 @@ export default function InfoPage({ active }: { active: boolean }) {
   const app = checks.app;
   return <section className="info-page">
     <div className="card about-card p-4 text-center">
-      <div className="logo text-3xl">Alt<span>Fy</span><i /></div>
+      <AltFyWordmark />
       <p className="info-caption">{inventory ? "v" + inventory.app : "…"}</p>
       <div className="my-3 flex items-center gap-3 text-xs font-bold text-[var(--accent-text)]">
         <button className="flex items-center gap-1" onClick={() => github()}><ExternalLink size={14}/> GitHub</button>

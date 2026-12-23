@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronDown, Copy, LockKeyhole, Eye, EyeOff, Plus, Trash2, X, Search } from "lucide-react";
+import { ChevronDown, Copy, ChevronRight, Eye, EyeOff, Plus, Trash2, X, Search } from "lucide-react";
 import CustomSelect from "./CustomSelect";
 import { useLanguage, type Language } from "../i18n/translations";
 
@@ -19,15 +19,15 @@ type Props = {
   onModeChange: (mode: Settings["mode"], next?: Settings) => void;
 };
 
-function RadiusSlider({ value, onSave }: { value: number; onSave: (radius: number) => void }) {
-  const { t } = useLanguage();
-  const [radius, setRadius] = useState(value);
+function AppearanceSlider({ value, onSave, label, id, min, max, unit }: { label: string; id: string; min: number; max: number; unit: string; value: number; onSave: (level: number) => void }) {
+  const preview = (n: number) => { if (unit === "px") document.documentElement.style.setProperty("--radius", n + unit); };
+  const [level, setLevel] = useState(value);
   const pending = useRef<number | null>(null);
 
   useEffect(() => {
-    setRadius(value);
+    setLevel(value);
     return () => {
-      if (pending.current !== null) document.documentElement.style.setProperty("--radius", `${value}px`);
+      if (pending.current !== null) preview(value);
       pending.current = null;
     };
   }, [value]);
@@ -40,28 +40,28 @@ function RadiusSlider({ value, onSave }: { value: number; onSave: (radius: numbe
   const cancel = () => {
     if (pending.current === null) return;
     pending.current = null;
-    setRadius(value);
-    document.documentElement.style.setProperty("--radius", `${value}px`);
+    setLevel(value);
+    preview(value);
   };
 
   return (
     <div className="settings-block">
       <div className="flex items-center justify-between">
-        <label htmlFor="interface-radius">{t("Скругление интерфейса", "Interface corner radius")}</label>
-        <output htmlFor="interface-radius" className="rounded-md border border-[var(--border)] bg-[var(--subtle)] px-2 py-0.5 font-mono text-xs tabular-nums">
-          {radius}px
+        <label htmlFor={id}>{label}</label>
+        <output htmlFor={id} className="rounded-md border border-[var(--border)] bg-[var(--subtle)] px-2 py-0.5 font-mono text-xs tabular-nums">
+          {level}{unit}
         </output>
       </div>
-      <input id="interface-radius" className="radius-slider" type="range" min={1} max={30} step={1}
-        value={radius} aria-valuetext={`${radius}px`}
-        style={{ backgroundSize: `${(radius - 1) / 29 * 100}% 4px, 100% 4px` }}
+      <input id={id} className="radius-slider" type="range" min={min} max={max} step={1}
+        value={level} aria-valuetext={`${level}${unit}`}
+        style={{ backgroundSize: `${(level - min) / (max - min) * 100}% 4px, 100% 4px` }}
         onChange={event => {
           const next = event.currentTarget.valueAsNumber;
           pending.current = next;
-          setRadius(next);
-          document.documentElement.style.setProperty("--radius", `${next}px`);
+          setLevel(next);
+          preview(next);
         }}
-        onPointerUp={commit} onKeyUp={commit} onPointerCancel={cancel} onBlur={cancel} />
+        onPointerUp={commit} onKeyUp={commit} onPointerCancel={cancel} onBlur={commit} />
     </div>
   );
 }
@@ -76,6 +76,12 @@ export default function SettingsModal({ flushSettings, settings, onChange, onApp
   const [processSearch, setProcessSearch] = useState("");
   const [processes, setProcesses] = useState<string[]>([]);
   const [appPath, setAppPath] = useState("");
+  const scrollFilter = useRef<SVGFEGaussianBlurElement>(null);
+  const scroll = useRef({ top: 0, time: 0, frame: 0, strength: 0, timer: 0 });
+  useEffect(() => () => {
+    cancelAnimationFrame(scroll.current.frame);
+    clearTimeout(scroll.current.timer);
+  }, []);
   const { t } = useLanguage();
   useEffect(() => { void invoke<string>("get_device_hwid").then(setHwid).catch(() => {}); }, []);
   useEffect(() => { if (!processPickerOpen) return; void invoke<string[]>("get_running_processes").then(setProcesses).catch(error => window.dispatchEvent(new CustomEvent("altfy-toast", { detail: String(error) }))); }, [processPickerOpen]);
@@ -99,7 +105,37 @@ export default function SettingsModal({ flushSettings, settings, onChange, onApp
   return <div className="overlay fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" onClick={onClose}>
     <div className="dialog settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title" onClick={event => event.stopPropagation()}>
       <div className="dialog-heading"><h2 id="settings-title">{t("Настройки")}</h2><button className="close-button" onClick={onClose} aria-label={t("Закрыть")}><X size={20} /></button></div>
-      <div className="settings-scroll">
+      <svg width="0" height="0" aria-hidden="true" className="absolute">
+        <filter id="scroll-trail" colorInterpolationFilters="sRGB">
+          <feGaussianBlur ref={scrollFilter} stdDeviation="0 0" />
+        </filter>
+      </svg>
+      <div className="settings-scroll" onScroll={event => {
+        const panel = event.currentTarget;
+        const state = scroll.current;
+        const now = performance.now();
+        const speed = Math.abs(panel.scrollTop - state.top) / Math.max(8, Math.min(32, now - state.time));
+        state.top = panel.scrollTop;
+        state.time = now;
+        if (!settings.motionBlur || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        state.strength = Math.max(state.strength * .6, Math.min(8, speed * 2.6) * settings.motionBlur / 100);
+        const stop = () => {
+          cancelAnimationFrame(state.frame);
+          panel.style.filter = "";
+          state.frame = state.strength = 0;
+        };
+        clearTimeout(state.timer);
+        state.timer = window.setTimeout(stop, 140);
+        if (state.frame) return;
+        const paint = (time: number) => {
+          const amount = state.strength * Math.exp(-Math.max(0, time - state.time - 16) / 38);
+          if (amount < .15) return stop();
+          scrollFilter.current?.setAttribute("stdDeviation", "0 " + amount.toFixed(1));
+          panel.style.filter = "url(#scroll-trail)";
+          state.frame = requestAnimationFrame(paint);
+        };
+        state.frame = requestAnimationFrame(paint);
+      }}>
         <section className="settings-group"><h3>{t("Внешний вид и общие")}</h3><div className="settings-card">
           <div className="settings-row">
             <span>{t("Тема")}</span>
@@ -131,9 +167,15 @@ export default function SettingsModal({ flushSettings, settings, onChange, onApp
             <input className="font-name" placeholder="Segoe UI" maxLength={100} value={settings.customFont}
               onChange={event => onAppearanceChange({ ...settings, customFont: event.target.value })} />
           </label>}
-          <RadiusSlider value={settings.radius} onSave={radius => onAppearanceChange({ ...settings, radius })} />
+          <AppearanceSlider id="interface-radius" min={1} max={30} unit="px" label={t("Скругление интерфейса", "Interface corner radius")} value={settings.radius} onSave={radius => onAppearanceChange({ ...settings, radius })} />
+          <AppearanceSlider id="motion-blur" min={0} max={100} unit="%" label={t("Размытие в движении", "Motion blur")} value={settings.motionBlur} onSave={motionBlur => onAppearanceChange({ ...settings, motionBlur })} />
           <label className="settings-row"><span>{t("Язык")}</span><CustomSelect value={settings.language} ariaLabel={t("Язык")} options={[{value:"ru",label:"Русский"},{value:"en",label:"English"},{value:"zh",label:"中文"}]} onChange={value => update("language", value as Language)} /></label>
-          <Toggle label={t("Автозапуск с Windows")} checked={settings.autostart} onChange={value=>update("autostart",value)}/><Toggle label={t("Автоподключение при старте")} checked={settings.autoConnect} onChange={value=>update("autoConnect",value)}/><Toggle label={t("Сворачивать в трей при закрытии")} checked={settings.minimizeToTray} onChange={value=>update("minimizeToTray",value)}/>
+          <Toggle label={t("Автозапуск с Windows")} checked={settings.autostart} onChange={value=>update("autostart",value)}/>
+          <Toggle label={t("Автоподключение VPN с Windows")}
+            description={t("При входе в Windows AltFy подключится к последнему серверу, даже если вы отключили VPN вручную. Для этого включите автозапуск с Windows.")}
+            disabled={!settings.autostart} checked={settings.autostart && settings.connectWithWindows}
+            onChange={value => update("connectWithWindows", value)} />
+          <Toggle label={t("Сворачивать в трей при закрытии")} checked={settings.minimizeToTray} onChange={value=>update("minimizeToTray",value)}/>
         </div></section>
         <section className="settings-group"><h3>{t("Туннель и сеть (sing-box)")}</h3><div className="settings-card">
           <div className="settings-block"><span>{t("Режим работы")}</span><div className="settings-segment"><button className={settings.mode==="tun"?"selected":""} onClick={()=>onModeChange("tun")}>TUN<small>{t("Виртуальный адаптер")}</small></button><button className={settings.mode==="proxy"?"selected":""} onClick={()=>onModeChange("proxy")}>{t("Системный прокси")}</button></div></div>
@@ -202,7 +244,7 @@ export default function SettingsModal({ flushSettings, settings, onChange, onApp
               <span>{t("Преобразовать закрытую ссылку", "Convert a client link")}</span>
               <small>{t("Извлечь прямую ссылку из форматов Happ и других клиентов", "Extract a direct URL from Happ and other clients")}</small>
             </span>
-            <LockKeyhole size={17} className="text-[var(--accent-text)]" />
+            <ChevronRight size={17} aria-hidden="true" className="text-[var(--accent-text)]" />
           </button>
         </div></section>
         {converter && <LinkConverterModal onClose={() => setConverter(false)} onAdd={async input => {
@@ -214,6 +256,9 @@ export default function SettingsModal({ flushSettings, settings, onChange, onApp
         <section className="settings-group">
           <h3>{t("Безопасность", "Security")}</h3>
           <div className="settings-card">
+            <Toggle label={t("Восстанавливать VPN при запуске")} checked={settings.autoConnect}
+              description={t("Если при выходе VPN был включён, AltFy подключится к последнему серверу при следующем запуске. Автоподключение при входе в Windows настраивается отдельно.")}
+              onChange={value => update("autoConnect", value)} />
             {settings.mode !== "tun" && <div className="settings-row">
               <span className="settings-copy"><small>{t("Для Kill Switch и защиты DNS и IPv6 нужен режим TUN.", "Kill Switch and DNS and IPv6 protection require TUN mode.")}</small></span>
               <button type="button" className="primary-action shrink-0" onClick={() => onModeChange("tun")}>{t("Включить TUN", "Enable TUN")}</button>

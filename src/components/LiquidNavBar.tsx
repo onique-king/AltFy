@@ -2,7 +2,7 @@ import { useRef, useState, type PointerEvent } from "react";
 import { CircleHelp, Home, LockKeyhole, Send, ShieldCheck } from "lucide-react";
 import { useLanguage } from "../i18n/translations";
 
-const tabs = [
+export const tabs = [
   { id: "home", label: "Главная", icon: Home },
   { id: "vpn", label: "VPN", icon: LockKeyhole },
   { id: "dpi", label: "DPI", icon: ShieldCheck },
@@ -41,7 +41,7 @@ export default function LiquidNavBar({ tab, onChange }: Props) {
     }}
     onPointerCancel={(event) => { if (pointer.current === event.pointerId) { pointer.current = null; setDrag(null); } }}
     onLostPointerCapture={(event) => { if (pointer.current === event.pointerId) { pointer.current = null; setDrag(null); } }}>
-    <div className="nav-indicator" aria-hidden="true" style={{ transform: `translateX(${(drag ?? selected) * 100}%)` }} />
+    <div className="nav-indicator" data-dragging={drag !== null} aria-hidden="true" style={{ transform: `translateX(${(drag ?? selected) * 100}%)` }} />
     {tabs.map(({ id, label, icon: Icon }) => (
       <button key={id} type="button" className="nav-item" aria-current={tab === id ? "page" : undefined}
         onClick={event => { if (event.detail === 0) onChange(id); }}>

@@ -95,7 +95,9 @@ const rings = land.map((row, i) => {
   return { y: -Math.sin(latitude), dots };
 });
 
-export default function SpaceGlobe3D() {
+export default function SpaceGlobe3D({ motionBlur }: { motionBlur: number }) {
+  const strength = useRef(motionBlur);
+  useEffect(() => { strength.current = motionBlur; }, [motionBlur]);
   const ref = useRef<HTMLCanvasElement>(null);
   const rotation = useRef({ yaw: .3, pitch: .18, targetYaw: .3, targetPitch: .18 });
 
@@ -112,6 +114,7 @@ export default function SpaceGlobe3D() {
 
     const draw = (now: number) => {
       const dt = Math.max(0, Math.min(50, now - last));
+      const oldYaw = view.yaw, oldPitch = view.pitch;
       last = now;
       if (!motion.matches) {
         const spin = dt * .000085;
@@ -122,6 +125,13 @@ export default function SpaceGlobe3D() {
         frame = requestAnimationFrame(draw);
       }
       const { yaw, pitch } = view;
+      // Project each moving dot back along its own path over a short shutter interval.
+      const exposure = motion.matches ? 0 : strength.current * .6 / Math.max(dt, 8);
+      const dx = (yaw - oldYaw) * exposure, dy = (pitch - oldPitch) * exposure;
+      const trail = Math.hypot(dx, dy);
+      const factor = trail > .003 ? Math.min(1, .25 / trail) : 0;
+      const prevSin = Math.sin(yaw - dx * factor), prevCos = Math.cos(yaw - dx * factor);
+      const prevTilt = Math.sin(pitch - dy * factor), prevDepth = Math.cos(pitch - dy * factor);
       const sin = Math.sin(yaw), cos = Math.cos(yaw);
       const tilt = Math.sin(pitch), depth = Math.cos(pitch);
       const radius = Math.min(canvas.width, canvas.height) * .466;
@@ -167,6 +177,24 @@ export default function SpaceGlobe3D() {
       ctx.stroke();
       const accent = style.color;
       ctx.fillStyle = landColor;
+      ctx.lineCap = "round";
+      // Batch the trails in one stroke, keeping the globe outline and controls sharp.
+      if (factor) {
+        ctx.beginPath();
+        for (const ring of rings) {
+          for (const dot of ring.dots) {
+            const z = dot.z * cos - dot.x * sin;
+            if (z * depth <= ring.y * tilt) continue;
+            const prevZ = dot.z * prevCos - dot.x * prevSin;
+            ctx.moveTo(dot.x * prevCos + dot.z * prevSin, ring.y * prevDepth + prevZ * prevTilt);
+            ctx.lineTo(dot.x * cos + dot.z * sin, ring.y * depth + z * tilt);
+          }
+        }
+        ctx.strokeStyle = landColor;
+        ctx.lineWidth = .015;
+        ctx.globalAlpha = Math.min(.36, trail * 14);
+        ctx.stroke();
+      }
       for (const ring of rings) {
         for (const dot of ring.dots) {
           const z = dot.z * cos - dot.x * sin;
@@ -175,8 +203,9 @@ export default function SpaceGlobe3D() {
           const size = (dot.beacon ? .016 : light ? .012 : .0105) * (.55 + .55 * front);
           ctx.globalAlpha = Math.min(1, front * 6) * (dot.beacon ? 1 : .58 + .36 * front);
           if (dot.beacon) ctx.fillStyle = accent;
+          const x = dot.x * cos + dot.z * sin, y = ring.y * depth + z * tilt;
           ctx.beginPath();
-          ctx.arc(dot.x * cos + dot.z * sin, ring.y * depth + z * tilt, size, 0, turn);
+          ctx.arc(x, y, size, 0, turn);
           ctx.fill();
           if (dot.beacon) ctx.fillStyle = landColor;
         }

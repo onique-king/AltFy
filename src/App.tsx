@@ -81,6 +81,7 @@ export default function App() {
   const nextTheme = dark ? "light" : "dark";
   const themeLabel = `${t("Тема")} · ${t(themes[dark ? "dark" : "light"])} → ${t(themes[nextTheme])}`;
   const [settings, setSettings] = useState(false);
+  const rerunSetup = () => { saveSetup("pending"); setSettings(false); setSetup(true); };
   const [blocked, setBlocked] = useState(false);
   const [vpnServer, setVpnServer] = useState<VpnServer | null>(() => { try { const saved = localStorage.getItem("altfy-selected-vpn"); return saved ? JSON.parse(saved) : null; } catch { return null; } });
   const [vpnConnected, setVpnConnected] = useState(false);
@@ -391,6 +392,6 @@ export default function App() {
       </button>
     </div>}
     {toast && <div className="app-toast" role="status" onClick={() => setToast(null)}>{toast.message}</div>}
-    {settings && <SettingsModal flushSettings={flushSettings} settings={prefs} onChange={updateSettings} onAppearanceChange={updateSettings} onClose={() => setSettings(false)} onModeChange={changeVpnMode} />}
+    {settings && <SettingsModal flushSettings={flushSettings} settings={prefs} onChange={updateSettings} onAppearanceChange={updateSettings} onClose={() => setSettings(false)} onModeChange={changeVpnMode} onRerunSetup={rerunSetup} />}
   </main>;
 }

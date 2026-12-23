@@ -1,15 +1,15 @@
 .setup-stage {
-  display: flex; flex: 1; overflow: auto; padding: 16px;
+  display: flex; flex: 1; min-height: 0; overflow: auto;
   background: radial-gradient(ellipse at 50% 40%, var(--tint), transparent 68%);
 }
 .setup-panel {
-  margin: auto; width: min(440px, 100%); padding: 20px 30px;
-  background: linear-gradient(160deg, var(--tint), transparent 42%), var(--surface);
-  border: 1px solid var(--border); border-radius: calc(var(--radius) + 6px);
-  box-shadow: var(--shadow); text-align: center;
+  display: flex; flex-direction: column; justify-content: center; align-items: center;
+  position: relative; margin: auto; width: 100%; min-height: 100%; padding: 62px 24px 42px;
+  text-align: center;
 }
+.setup-panel > :is(button, .setup-box, .setup-error) { width: min(100%, 370px); }
 .setup-top, .setup-top > span, .setup-box strong { display: flex; align-items: center; gap: 6px; }
-.setup-top { justify-content: space-between; }
+.setup-top { position: absolute; inset: 16px 24px auto; justify-content: space-between; }
 .setup-top > span { font-size: 12px; color: var(--muted); }
 .setup-top i { width: 23px; height: 4px; background: var(--border); border-radius: 6px; }
 .setup-top i:first-of-type, .setup-top .complete { background: var(--accent); }
@@ -18,6 +18,8 @@
   border-radius: 50%; color: var(--accent-text); background: var(--tint);
   border: 1px solid var(--line); box-shadow: 0 0 0 7px var(--tint);
 }
+.setup-brand-symbol { width: auto; height: auto; margin: 12px auto 28px; border: 0; box-shadow: none; background: transparent; }
+.setup-brand-symbol .logo { font-size: clamp(64px, 11vh, 108px); line-height: 1; color: var(--text); }
 .setup-panel h1 { font-size: 23px; font-weight: 720; letter-spacing: -.035em; }
 .setup-panel p { margin: 7px auto 18px; color: var(--muted); line-height: 1.55; max-width: 355px; }
 .setup-primary, .setup-skip {
@@ -39,8 +41,7 @@
 .setup-error { max-height: 80px; overflow: auto; }
 .setup-box .tg-row, .setup-box .tg-port-label { margin: 0; min-height: 28px; }
 @media (max-height: 560px) {
-  .setup-stage { padding: 8px; }
-  .setup-panel { padding-block: 14px; }
+  .setup-panel { padding-block: 52px 14px; }
   .setup-symbol { margin-block: 5px 10px; }
 }
 @media (prefers-reduced-motion: no-preference) {

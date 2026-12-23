@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { ArrowRight, Check, Send, Shield, Sparkles } from "lucide-react";
+import { ArrowRight, Check, Send, Shield } from "lucide-react";
 import { useLanguage } from "../i18n/translations";
 import type { DpiStrategy } from "../pages/DpiPage";
 import TgProxyPage from "../pages/TgProxyPage";
@@ -37,7 +37,15 @@ export default function FirstRun({ onFinish, onScan, tgEnabled, tgPending, onTg,
   const [progress, setProgress] = useState<{ name: string; progress: number } | null>(null);
   const [best, setBest] = useState<Result>();
   const [error, setError] = useState("");
+  const [canceling, setCanceling] = useState(false);
+  const cancelScan = async () => {
+    setCanceling(true);
+    try { await invoke("cancel_dpi_scan"); } catch { try { await invoke("stop_dpi"); } catch { /* Continue to the next step. */ } }
+    setProgress(null);
+    setStep(2);
+  };
   const scan = async () => {
+    setCanceling(false);
     setError("");
     setProgress({ name: t("Подготовка компонентов", "Preparing components"), progress: 0 });
     let stop: (() => void) | undefined;
@@ -64,16 +72,18 @@ export default function FirstRun({ onFinish, onScan, tgEnabled, tgPending, onTg,
       setProgress(null);
     }
   };
-  const Icon = [Sparkles, Shield, Send][step];
+  const Icon = step === 1 ? Shield : Send;
   return <section className="setup-stage">
     <div key={step} className="setup-panel">
-      <div className="setup-top">
+      {step > 0 && <div className="setup-top">
         <AltFyWordmark />
-        {step > 0 && <span>{step} / 2 <i/><i className={step === 2 ? "complete" : ""}/></span>}
+        <span>{step} / 2 <i/><i className={step === 2 ? "complete" : ""}/></span>
+      </div>}
+      <div className={`setup-symbol ${step === 0 ? "setup-brand-symbol" : ""}`}>
+        {step === 0 ? <AltFyWordmark /> : <Icon size={28} strokeWidth={1.7}/>}
       </div>
-      <div className="setup-symbol"><Icon size={28} strokeWidth={1.7}/></div>
       {step === 0 && <>
-        <h1>{t("Добро пожаловать в AltFy", "Welcome to AltFy")}</h1>
+        <h1>{t("Добро пожаловать", "Welcome")}</h1>
         <p>{t("Подберём стратегию DPI для вашей сети и настроим Telegram. Любой шаг можно пропустить.", "Find a DPI preset for your network and set up Telegram. You can skip either step.")}</p>
         <button className="setup-primary" onClick={() => setStep(1)}>{t("Первичная настройка", "Initial setup")}<ArrowRight size={17}/></button>
         <button className="setup-skip" onClick={onFinish}>{t("Пропустить", "Skip")}</button>
@@ -84,6 +94,7 @@ export default function FirstRun({ onFinish, onScan, tgEnabled, tgPending, onTg,
         {progress && <div className="setup-box" role="status">
           <div className="flex justify-between gap-2"><span className="truncate">{progress.name}</span>{progress.progress}%</div>
           <progress value={progress.progress} max={100}/>
+          <button className="setup-skip" disabled={canceling} onClick={() => void cancelScan()}>{canceling ? t("Останавливаем…", "Stopping…") : t("Пропустить подбор", "Skip selection")}</button>
         </div>}
         {error && <div className="setup-error" role="alert">{error}</div>}
         {best && <div className="setup-box" role="status">

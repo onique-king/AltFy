@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronDown, Copy, ChevronRight, Eye, EyeOff, Plus, Trash2, X, Search } from "lucide-react";
+import { ChevronDown, Copy, ChevronRight, Eye, EyeOff, Plus, Trash2, X, Search, RotateCcw } from "lucide-react";
 import CustomSelect from "./CustomSelect";
 import { useLanguage, type Language } from "../i18n/translations";
 
@@ -17,6 +17,7 @@ type Props = {
   onAppearanceChange: (settings: Settings) => void;
   onClose: () => void;
   onModeChange: (mode: Settings["mode"], next?: Settings) => void;
+  onRerunSetup: () => void;
 };
 
 function AppearanceSlider({ value, onSave, label, id, min, max, unit }: { label: string; id: string; min: number; max: number; unit: string; value: number; onSave: (level: number) => void }) {
@@ -66,7 +67,7 @@ function AppearanceSlider({ value, onSave, label, id, min, max, unit }: { label:
   );
 }
 
-export default function SettingsModal({ flushSettings, settings, onChange, onAppearanceChange, onClose, onModeChange }: Props) {
+export default function SettingsModal({ flushSettings, settings, onChange, onAppearanceChange, onClose, onModeChange, onRerunSetup }: Props) {
   const [fragmentationOpen, setFragmentationOpen] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [converter, setConverter] = useState(false);
@@ -176,6 +177,10 @@ export default function SettingsModal({ flushSettings, settings, onChange, onApp
             disabled={!settings.autostart} checked={settings.autostart && settings.connectWithWindows}
             onChange={value => update("connectWithWindows", value)} />
           <Toggle label={t("Сворачивать в трей при закрытии")} checked={settings.minimizeToTray} onChange={value=>update("minimizeToTray",value)}/>
+          <button type="button" className="settings-row settings-reconfigure" onClick={onRerunSetup}>
+            <span className="settings-copy"><span>{t("Запустить первичную настройку заново", "Run initial setup again")}</span><small>{t("Повторно подобрать DPI и настроить TG-WS", "Re-scan DPI and configure TG-WS again")}</small></span>
+            <RotateCcw size={16} aria-hidden="true" />
+          </button>
         </div></section>
         <section className="settings-group"><h3>{t("Туннель и сеть (sing-box)")}</h3><div className="settings-card">
           <div className="settings-block"><span>{t("Режим работы")}</span><div className="settings-segment"><button className={settings.mode==="tun"?"selected":""} onClick={()=>onModeChange("tun")}>TUN<small>{t("Виртуальный адаптер")}</small></button><button className={settings.mode==="proxy"?"selected":""} onClick={()=>onModeChange("proxy")}>{t("Системный прокси")}</button></div></div>

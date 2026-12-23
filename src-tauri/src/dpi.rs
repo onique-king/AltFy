@@ -9,6 +9,7 @@ static PROCESSES: OnceLock<Mutex<Vec<Child>>> = OnceLock::new();
 static BYEDPI_ACTIVE: AtomicBool = AtomicBool::new(false);
 static ZAPRET_PRESET: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 static DPI_SERVICES_OK: AtomicUsize = AtomicUsize::new(0);
+static DPI_SCAN_CANCEL: AtomicBool = AtomicBool::new(false);
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 struct DpiConfigState { restore: Option<bool>, has_configured_dpi: bool, last_zapret_enabled: bool, last_byedpi_enabled: bool, selected_preset: Option<String> }
 fn dpi_state_path(app: &AppHandle) -> Result<PathBuf, String> { let path = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("dpi-state.json"); if let Some(parent) = path.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; } Ok(path) }
@@ -347,6 +348,7 @@ impl Candidate {
 
 #[tauri::command]
 pub async fn scan_dpi_strategies(app: AppHandle) -> Result<serde_json::Value, String> {
+    DPI_SCAN_CANCEL.store(false, Ordering::Relaxed);
     let exe = crate::downloader::ensure_binary(&app, "winws.exe").await?;
     let dir = zapret_root(&exe);
     prepare_scan_lists(&dir)?;
@@ -359,6 +361,7 @@ pub async fn scan_dpi_strategies(app: AppHandle) -> Result<serde_json::Value, St
     let mut results: Vec<(usize, String, String, usize, u64)> = Vec::new();
     let mut first_error: Option<String> = None;
     for (index, candidate) in candidates.iter().enumerate() {
+        if DPI_SCAN_CANCEL.load(Ordering::Relaxed) { return Ok(results_json(&results, None)); }
         let name = candidate.name.clone();
         let id = candidate.id();
         let _ = app.emit("dpi-scan-progress", serde_json::json!({
@@ -395,6 +398,7 @@ pub async fn scan_dpi_strategies(app: AppHandle) -> Result<serde_json::Value, St
                 if ping > 0 { latency_sum += ping; ping_count += 1; }
             }
         }
+        if DPI_SCAN_CANCEL.load(Ordering::Relaxed) { return Ok(results_json(&results, None)); }
         for target in DPI_PING_TARGETS {
             let target = *target;
             let mut command = Command::new("ping");
@@ -421,6 +425,7 @@ pub async fn scan_dpi_strategies(app: AppHandle) -> Result<serde_json::Value, St
         let detail = first_error.unwrap_or_else(|| "конфиги запустились, но ни один сервис не ответил: проверьте права администратора и драйвер WinDivert".to_string());
         log(&app, "stderr", format!("Сканирование завершено без успешных тестов — {detail}"));
     }
+    if DPI_SCAN_CANCEL.load(Ordering::Relaxed) { return Ok(results_json(&results, None)); }
     let best = results.first().cloned();
     if let Some((index, id, name, services_ok, avg_ping_ms)) = best {
         kill_winws().await;
@@ -449,6 +454,13 @@ pub async fn scan_dpi_strategies(app: AppHandle) -> Result<serde_json::Value, St
         return Ok(results_json(&results, Some((index, id, name, services_ok, avg_ping_ms))));
     }
     Ok(results_json(&results, None))
+}
+
+#[tauri::command]
+pub async fn cancel_dpi_scan() -> Result<(), String> {
+    DPI_SCAN_CANCEL.store(true, Ordering::Relaxed);
+    kill_winws().await;
+    Ok(())
 }
 
 fn results_json(results: &[(usize, String, String, usize, u64)], best: Option<(usize, String, String, usize, u64)>) -> serde_json::Value {

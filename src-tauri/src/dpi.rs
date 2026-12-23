@@ -385,8 +385,9 @@ pub async fn scan_dpi_strategies(app: AppHandle) -> Result<serde_json::Value, St
             "avg_ping_ms": 0, "phase": "start",
         }));
         kill_winws().await;
-        let toast = first_error.is_none();
-        if let Err(error) = spawn_bat(&app, &candidate.path, &dir, &name, toast).await {
+        // Candidate failures are expected while probing. Keep details in the
+        // diagnostics log and report one summary after all candidates finish.
+        if let Err(error) = spawn_bat(&app, &candidate.path, &dir, &name, false).await {
             if first_error.is_none() { first_error = Some(format!("{name}: {error}")); }
             results.push((index, id.clone(), name.clone(), 0, 0));
             let _ = app.emit("dpi-scan-progress", serde_json::json!({
@@ -436,20 +437,24 @@ pub async fn scan_dpi_strategies(app: AppHandle) -> Result<serde_json::Value, St
         }));
     }
     results.sort_by(|a, b| b.3.cmp(&a.3).then_with(|| match (a.4, b.4) { (0, 0) => std::cmp::Ordering::Equal, (0, _) => std::cmp::Ordering::Greater, (_, 0) => std::cmp::Ordering::Less, (left, right) => left.cmp(&right) }).then(a.0.cmp(&b.0)));
-    if results.iter().all(|item| item.3 == 0) {
-        let detail = first_error.unwrap_or_else(|| "конфиги запустились, но ни один сервис не ответил: проверьте права администратора и драйвер WinDivert".to_string());
-        log(&app, "stderr", format!("Сканирование завершено без успешных тестов — {detail}"));
-    }
     if DPI_SCAN_CANCEL.load(Ordering::Relaxed) { return Ok(results_json(&results, None)); }
-    let best = results.first().cloned();
+    kill_winws().await;
+    if let Ok(mut current) = zapret_preset().lock() { *current = None; }
+    DPI_SERVICES_OK.store(0, Ordering::Relaxed);
+    if DPI_SCAN_CANCEL.load(Ordering::Relaxed) { return Ok(results_json(&results, None)); }
+    let best = results.first().filter(|item| item.3 > 0).cloned();
     if let Some((index, id, name, services_ok, avg_ping_ms)) = best {
-        kill_winws().await;
-        if let Ok(mut current) = zapret_preset().lock() { *current = None; }
-        DPI_SERVICES_OK.store(0, Ordering::Relaxed);
         if let Some(candidate) = candidates.get(index) {
             if let Err(error) = spawn_bat(&app, &candidate.path, &dir, &name, false).await {
-            log(&app, "stderr", format!("{name} не запущен: {error}"));
+                log(&app, "stderr", format!("{name} не запущен: {error}"));
+                let mut report = results_json(&results, Some((index, id, name, services_ok, avg_ping_ms)));
+                report["launch_failed"] = true.into();
+                return Ok(report);
             } else {
+                if DPI_SCAN_CANCEL.load(Ordering::Relaxed) {
+                    kill_winws().await;
+                    return Ok(results_json(&results, None));
+                }
                 if let Ok(mut current) = zapret_preset().lock() { *current = Some(name.clone()); }
                 DPI_SERVICES_OK.store(services_ok, Ordering::Relaxed);
                 let mut config = load_dpi_config(&app)?;
@@ -468,6 +473,8 @@ pub async fn scan_dpi_strategies(app: AppHandle) -> Result<serde_json::Value, St
         }));
         return Ok(results_json(&results, Some((index, id, name, services_ok, avg_ping_ms))));
     }
+    let detail = first_error.unwrap_or_else(|| "ни один сервис не ответил".to_string());
+    log(&app, "stderr", format!("Сканирование завершено без успешных тестов — {detail}"));
     Ok(results_json(&results, None))
 }
 

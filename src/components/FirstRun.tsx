@@ -63,7 +63,7 @@ export default function FirstRun({ onFinish, onScan, tgEnabled, tgPending, onTg,
         if (!canceled.current) setProgress(event.payload);
       });
       if (canceled.current) return;
-      const { best, results } = await invoke<{ best: Result | null; results: Result[] }>("scan_dpi_strategies");
+      const { best, results, launch_failed } = await invoke<{ best: Result | null; results: Result[]; launch_failed?: boolean }>("scan_dpi_strategies");
       if (canceled.current) return;
       const state = await invoke<DpiState>("get_dpi_state");
       if (canceled.current) return;
@@ -79,7 +79,8 @@ export default function FirstRun({ onFinish, onScan, tgEnabled, tgPending, onTg,
         setStrategies(items);
         setSelected(items[0]);
         setTotal(state.services_total);
-        if (state.zapret_running && state.preset === best.name) onScan(items, best.id);
+        if (launch_failed) setError(t("Не удалось запустить лучшую стратегию. Повторите запуск или выберите другую.", "Could not start the best preset. Retry or choose another."));
+        else if (state.zapret_running && state.preset === best.name) onScan(items, best.id);
       }
     } catch (reason) {
       setError(String(reason));

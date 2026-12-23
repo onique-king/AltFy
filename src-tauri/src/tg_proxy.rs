@@ -306,6 +306,27 @@ pub(crate) fn test_listener(path: &std::path::Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn closing_job_stops_child() {
+        tauri::async_runtime::block_on(async {
+            let mut child = Command::new("cmd.exe")
+                .args(["/D", "/C", "set /p value="])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .creation_flags(0x08000000)
+                .kill_on_drop(true)
+                .spawn().unwrap();
+            // Hold stdin open so wait() cannot end the child by sending EOF.
+            let _input = child.stdin.take().unwrap();
+            let job = proxy_job(&child).unwrap();
+            assert!(tokio::time::timeout(Duration::from_millis(250), child.wait()).await.is_err());
+            drop(job);
+            tokio::time::timeout(Duration::from_secs(3), child.wait()).await
+                .expect("child survived closing the job").unwrap();
+        });
+    }
+
     #[test]
     fn reject_busy_port() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

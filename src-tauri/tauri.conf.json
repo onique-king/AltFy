@@ -21,6 +21,12 @@
         "resizable": true,
         "maximizable": true,
         "fullscreen": false
+      },
+      {
+        "label": "tray", "url": "index.html#tray", "title": "AltFy",
+        "width": 312, "height": 338, "visible": false, "focus": false,
+        "decorations": false, "transparent": true, "shadow": false,
+        "alwaysOnTop": true, "skipTaskbar": true, "resizable": false
       }
     ],
     "security": {

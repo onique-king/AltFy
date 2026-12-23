@@ -680,9 +680,10 @@ pub async fn initial_vpn_server(app: AppHandle, auto_connect: bool, fallback: Op
 #[tauri::command]
 pub fn select_vpn_server(app:AppHandle,id:String)->Result<(),String>{let mut s=load(&app)?;if !s.servers.iter().any(|x|x.id==id){return Err("Сервер не найден".into())}s.selected_id=Some(id);save(&app,&s)}
 #[tauri::command]
-pub async fn ping_vpn_servers(app:AppHandle)->Result<Vec<Server>,String>{
+pub async fn ping_vpn_servers(app:AppHandle, id: Option<String>)->Result<Vec<Server>,String>{
     let prefs = crate::settings::settings(&app)?;
-    let servers = load(&app)?.servers;
+    let mut servers = load(&app)?.servers;
+    if let Some(id) = id { servers.retain(|server| server.id == id); }
     let icmp = prefs.ping_type == "icmp";
     let timeout = Duration::from_secs(prefs.ping_timeout.clamp(1,10));
     let results = if matches!(prefs.ping_type.as_str(), "get" | "head") {

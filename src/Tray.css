@@ -1,0 +1,30 @@
+html.tray-window, .tray-window body { background: transparent; overflow: hidden; }
+.tray-panel {
+  height: 100%; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius);
+  background: radial-gradient(ellipse at 100% 0, var(--tint), transparent 60%), var(--bg);
+  color: var(--text); font-weight: 550;
+}
+.tray-panel button, .tray-line { display: flex; align-items: center; gap: 9px; }
+.tray-line { justify-content: space-between; height: 30px; }
+.tray-line small { color: var(--muted); font-size: 12px; }
+.tray-panel section {
+  margin: 9px 0 6px; padding: 7px 10px 10px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--panel-shadow);
+}
+.tray-panel button { border-radius: var(--control-radius); transition: background .15s; }
+.tray-panel button:hover:enabled { background: var(--tint); }
+.tray-panel button:disabled { opacity: .6; cursor: default; }
+.tray-line button { flex: none; padding: 4px; color: var(--accent-text); gap: 5px; }
+.tray-panel .tray-vpn {
+  margin-top: 6px; height: 34px; width: 100%; justify-content: center;
+  background: var(--accent); color: var(--on-accent);
+}
+.tray-panel .tray-vpn:hover:enabled { background: var(--accent); filter: brightness(1.12); }
+.tray-panel .tray-vpn:disabled { background: var(--subtle); color: var(--text); }
+.tray-service, .tray-panel footer button { width: 100%; height: 40px; padding: 0 9px; }
+.tray-service .switch { margin-left: auto; }
+.tray-service svg { color: var(--accent-text); }
+.tray-panel footer { border-top: 1px solid var(--border); margin-top: 5px; padding-top: 6px; }
+.tray-panel footer button { height: 38px; }
+.tray-panel footer button:last-child { color: var(--muted); }
+.tray-panel footer button:last-child:hover { color: var(--accent-text); }

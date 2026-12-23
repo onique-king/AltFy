@@ -1,3 +1,4 @@
+import { useTray } from "./Tray";
 import { useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -234,14 +235,23 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  useEffect(() => {
-    if (!isTauri()) return;
-    const subscription = listen("altfy-stop-all", () => {
-      remember("vpn", false);
-      remember("tg", false);
-    });
-    return () => { void subscription.then(stop => stop()); };
-  }, []);
+  useTray({
+    name: vpnServer?.name, id: vpnServer?.id, ping: vpnServer?.ping,
+    vpn: vpnConnected, busy: isConnecting || changingMode, dpi: dpiEnabled,
+    tg: tgEnabled, tgPending, dark,
+  }, prefs, async action => {
+    if (action === "vpn" && vpnConnected) await toggleVpn();
+    if (action === "tg" && !await changeTgEnabled(!tgEnabled)) throw Error();
+    if (action === "dpi") {
+      await invoke("set_dpi_enabled", { enabled: !dpiEnabled });
+      changeDpiEnabled(!dpiEnabled);
+    }
+    if (action === "ping" && vpnServer) {
+      const servers = await invoke<VpnServer[]>("ping_vpn_servers", { id: vpnServer.id });
+      const ping = servers.find(server => server.id === vpnServer.id)?.ping ?? -1;
+      setVpnServer(current => current?.id === vpnServer.id ? { ...current, ping } : current);
+    }
+  });
 
   const startupHandled = useRef(false);
   useEffect(() => {

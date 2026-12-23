@@ -9,7 +9,7 @@ mod guard;
 #[cfg(windows)]
 mod proxy_settings;
 
-use tauri::{menu::{Menu, MenuItem}, tray::TrayIconBuilder, Emitter, Manager, WindowEvent};
+use tauri::{tray::{TrayIconBuilder, TrayIconEvent, MouseButtonState}, Manager, WindowEvent};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::process::Command;
@@ -44,6 +44,21 @@ fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
 }
 
+#[tauri::command]
+fn tray_action(app: tauri::AppHandle, action: &str) -> tauri::Result<()> {
+    if let Some(panel) = app.get_webview_window("tray") { panel.hide()?; }
+    match action {
+        "open" => if let Some(main) = app.get_webview_window("main") {
+            main.unminimize()?;
+            main.show()?;
+            main.set_focus()?;
+        },
+        "exit" => { stop_all(); app.exit(0); }
+        _ => {}
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -51,20 +66,39 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             tauri::async_runtime::spawn_blocking(move || vpn::reset_proxy_on_startup(handle));
-            let open = MenuItem::with_id(app, "open", "Открыть AltFy", true, None::<&str>)?;
-            let stop = MenuItem::with_id(app, "stop", "Отключить всё", true, None::<&str>)?;
-            let exit = MenuItem::with_id(app, "exit", "Выход", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &stop, &exit])?;
-            TrayIconBuilder::new().icon(tauri::include_image!("icons/tray.png")).menu(&menu).show_menu_on_left_click(false).on_menu_event(|app, event| match event.id.as_ref() {
-                "open" => { if let Some(window) = app.get_webview_window("main") { let _ = window.show(); let _ = window.set_focus(); } }
-                "stop" => {
-                    let _ = dpi::disable_restore(app);
-                    let _ = app.emit("altfy-stop-all", ());
-                    stop_all();
-                }
-                "exit" => { stop_all(); app.exit(0); }
-                _ => {}
-            }).build(app)?;
+            if let Some(panel) = app.get_webview_window("tray") {
+                let popup = panel.clone();
+                panel.on_window_event(move |event| match event {
+                    WindowEvent::Focused(false) => { let _ = popup.hide(); }
+                    WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        let _ = popup.hide();
+                    }
+                    _ => {}
+                });
+            }
+            TrayIconBuilder::new().icon(tauri::include_image!("icons/tray.png"))
+                .tooltip("AltFy")
+                .on_tray_icon_event(|icon, event| {
+                    let TrayIconEvent::Click { position, button_state: MouseButtonState::Up, .. } = event else { return };
+                    let Some(panel) = icon.app_handle().get_webview_window("tray") else { return };
+                    if let Ok(Some(monitor)) = panel.monitor_from_point(position.x, position.y) {
+                        let area = monitor.work_area();
+                        let scale = monitor.scale_factor();
+                        let fit = |cursor: f64, start: i32, length: u32, size: f64| {
+                            let margin = (8.0 * scale) as i32;
+                            let min = start + margin;
+                            let max = start + length as i32 - (size * scale).ceil() as i32 - margin;
+                            (cursor as i32 - (size * scale) as i32 - margin).clamp(min, max.max(min))
+                        };
+                        let _ = panel.set_position(tauri::PhysicalPosition::new(
+                            fit(position.x, area.position.x, area.size.width, 312.0),
+                            fit(position.y, area.position.y, area.size.height, 338.0),
+                        ));
+                    }
+                    let _ = panel.show();
+                    let _ = panel.set_focus();
+                }).build(app)?;
             if let Some(window) = app.get_webview_window("main") {
                 if !std::env::args_os().any(|arg| arg == "--tray") {
                     window.show()?;
@@ -84,7 +118,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![telemetry::vpn_speed_test, telemetry::external_address, greet, get_running_processes, downloader::update_binary, downloader::get_binary_status, downloader::check_app_updates, vpn::check_network_diagnostics, tg_proxy::start_tg_proxy, tg_proxy::stop_tg_proxy, tg_proxy::get_tg_proxy_status, guard::kill_switch_active, security::telegram_secret, tg_proxy::open_external_url, dpi::start_byedpi_auto, dpi::stop_byedpi, dpi::start_zapret, dpi::stop_dpi, dpi::set_dpi_enabled, dpi::list_zapret_presets, dpi::get_dpi_versions, dpi::get_dpi_state, dpi::get_system_dns, dpi::set_system_dns, dpi::repair_windivert, dpi::update_ipset, dpi::update_hosts, dpi::scan_dpi_strategies, dpi::test_dpi_strategy, vpn::extract_subscription_from_page, vpn::import_vpn_source, vpn::update_vpn_subscription, vpn::delete_vpn_item, vpn::get_vpn_state, vpn::initial_vpn_server, vpn::select_vpn_server, vpn::ping_vpn_servers, vpn::connect_vpn, vpn::disconnect_vpn, vpn::get_vpn_status, settings::get_app_settings, settings::windows_startup, settings::save_settings, settings::get_device_hwid])
+        .invoke_handler(tauri::generate_handler![tray_action, telemetry::vpn_speed_test, telemetry::external_address, greet, get_running_processes, downloader::update_binary, downloader::get_binary_status, downloader::check_app_updates, vpn::check_network_diagnostics, tg_proxy::start_tg_proxy, tg_proxy::stop_tg_proxy, tg_proxy::get_tg_proxy_status, guard::kill_switch_active, security::telegram_secret, tg_proxy::open_external_url, dpi::start_byedpi_auto, dpi::stop_byedpi, dpi::start_zapret, dpi::stop_dpi, dpi::set_dpi_enabled, dpi::list_zapret_presets, dpi::get_dpi_versions, dpi::get_dpi_state, dpi::get_system_dns, dpi::set_system_dns, dpi::repair_windivert, dpi::update_ipset, dpi::update_hosts, dpi::scan_dpi_strategies, dpi::test_dpi_strategy, vpn::extract_subscription_from_page, vpn::import_vpn_source, vpn::update_vpn_subscription, vpn::delete_vpn_item, vpn::get_vpn_state, vpn::initial_vpn_server, vpn::select_vpn_server, vpn::ping_vpn_servers, vpn::connect_vpn, vpn::disconnect_vpn, vpn::get_vpn_status, settings::get_app_settings, settings::windows_startup, settings::save_settings, settings::get_device_hwid])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
     app.run(|_, event| {

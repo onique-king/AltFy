@@ -22,9 +22,9 @@ export async function loadTgConfig(): Promise<Config> {
   return { ...current, secret };
 }
 
-type Props = { onPortChange: (port: number) => void; enabled: boolean; pending: boolean; onEnabledChange: (enabled: boolean) => Promise<boolean> };
+type Props = { setup?: boolean; onPortChange: (port: number) => void; enabled: boolean; pending: boolean; onEnabledChange: (enabled: boolean) => Promise<boolean> };
 
-export default function TgProxyPage({ onPortChange, enabled, onEnabledChange, pending }: Props) {
+export default function TgProxyPage({ setup, onPortChange, enabled, onEnabledChange, pending }: Props) {
   const [config, setConfig] = useState<Config>(readTgConfig);
   useEffect(() => onPortChange(config.port), [config.port, onPortChange]);
   const [visible, setVisible] = useState(false);
@@ -66,6 +66,19 @@ export default function TgProxyPage({ onPortChange, enabled, onEnabledChange, pe
   };
   const copy = async (value: string) => { try { await navigator.clipboard.writeText(value); notify(t("Скопировано", "Copied")); } catch (error) { notify(String(error)); } };
   const toggle = (label: string, value: boolean, change: (value: boolean) => void, disabled = locked) => <label className="tg-row"><span>{label}</span><input type="checkbox" checked={value} disabled={disabled} onChange={event => change(event.target.checked)} /></label>;
+  const portField = <label className="tg-port-label">{t("Локальный порт", "Local port")}<span className="tg-port-input"><span className="whitespace-nowrap shrink-0">127.0.0.1 :</span><input type="number" min="1" max="65535" value={config.port || ""} disabled={locked} onChange={event => update({ port: Number(event.target.value) })} /></span></label>;
+  const downloadNotice = download && createPortal(<div role="status" className="app-toast">{download}</div>, document.body);
+  if (setup) return <>
+    <div className="setup-box">
+      {portField}
+      {!validPort && <small role="alert">{t("Укажите порт от 1 до 65535", "Enter a port from 1 to 65535")}</small>}
+      {toggle(t("Локальный прокси", "Local proxy"), enabled, value => void onEnabledChange(value), pending || (!enabled && !valid))}
+    </div>
+    <button className="setup-primary" disabled={!valid || pending} onClick={() => void connectTelegram()}>
+      <ExternalLink size={16}/>{pending ? t("Запускаем…", "Starting…") : t("Добавить в Telegram", "Add to Telegram")}
+    </button>
+    {downloadNotice}
+  </>;
   return <section className="tg-page">
     <div className={`card tg-status-card ${enabled ? "enabled" : ""}`}>
       <div className="tg-status-top"><span className="tg-large-icon"><Send size={25} /></span><span className="tg-ping">{pending ? t("Подождите…","Working…") : enabled ? t("Запущен","Running") : t("Выключен","Off")}</span></div>
@@ -76,9 +89,9 @@ export default function TgProxyPage({ onPortChange, enabled, onEnabledChange, pe
         <button disabled={!valid || pending} onClick={() => void copy(link)}><Copy size={15}/>{t("Ссылка","Link")}</button>
       </div>
     </div>
-    {download && createPortal(<div role="status" className="app-toast">{download}</div>, document.body)}
+    {downloadNotice}
     <div className="card tg-settings"><h2>{t("Подключение", "Connection")}</h2>
-      <label className="tg-port-label">{t("Локальный порт", "Local port")}<span className="tg-port-input"><span className="whitespace-nowrap shrink-0">127.0.0.1 :</span><input type="number" min="1" max="65535" value={config.port || ""} disabled={locked} onChange={event => update({ port: Number(event.target.value) })} /></span></label>
+      {portField}
       {toggle(t("Адреса DC без перенаправлений", "Use DC addresses without overrides"), config.autoDc, autoDc => update({ autoDc }))}
       <div className="tg-pool"><span>{t("Число соединений WebSocket", "WebSocket connection pool")}</span><div>{[2, 4, 6].map(size => <button key={size} disabled={locked} className={config.poolSize === size ? "selected" : ""} onClick={() => update({ poolSize: size })}>{size}</button>)}</div></div>
     </div>

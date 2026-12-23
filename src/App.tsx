@@ -5,6 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { Moon, Settings, Sun } from "lucide-react";
 import LiquidNavBar, { tabs, type Tab } from "./components/LiquidNavBar";
 import AltFyWordmark from "./components/AltFyWordmark";
+import FirstRun, { needsSetup, saveSetup } from "./components/FirstRun";
 import HomePage from "./pages/HomePage";
 import DpiPage, { type DpiStrategy } from "./pages/DpiPage";
 import TgProxyPage, { loadTgConfig } from "./pages/TgProxyPage";
@@ -52,6 +53,8 @@ export default function App() {
   }, []);
 
   const { t } = useLanguage();
+  const [setup, setSetup] = useState(needsSetup);
+  useEffect(() => { if (setup) saveSetup("pending"); }, [setup]);
   const [tab, selectTab] = useState<Tab>("home");
   const [backward, setBackward] = useState(false);
   const swipe = useRef<{ x: number; y: number } | null>(null);
@@ -297,6 +300,16 @@ export default function App() {
 
   return <main id="app-root" className="app-shell">
     <div className="starfield" aria-hidden="true">{dark ? stars : <NetworkBackground />}</div>
+    {setup ? <FirstRun
+      onFinish={() => { saveSetup("done"); setSetup(false); setTab("home"); }}
+      onScan={(items, id) => {
+        setDpiStrategies(items);
+        setActiveDpiId(id);
+        setZapret(true);
+        setDpiEnabled(true);
+      }}
+      tgEnabled={tgEnabled} tgPending={tgPending} onTg={changeTgEnabled} onPort={setTgPort}
+    /> : <>
     <header className="header h-12">
       <AltFyWordmark />
       <LiquidNavBar tab={tab} onChange={setTab} />
@@ -370,6 +383,7 @@ export default function App() {
         <InfoPage active={tab === "info"} />
       </div>
     </div>
+    </>}
     {blocked && !vpnConnected && !isConnecting && <div className="app-toast" role="alert">
       Kill Switch · {prefs.language === "en" ? "Internet blocked" : "Интернет заблокирован"}
       <button className="ml-3 underline" onClick={() => invoke("disconnect_vpn").then(() => setBlocked(false))}>

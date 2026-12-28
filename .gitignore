@@ -5,7 +5,10 @@ src-tauri/binaries/*.exe
 src-tauri/binaries/*.dll
 src-tauri/binaries/*.sys
 
-
+.vscode/
+.vite/
+.agents/
+release/
 opencode.json
 .opencode/
 
@@ -33,3 +36,10 @@ dpi-state.json
 *.temp
 *.part
 .altfy-zapret-*.bat
+
+# Release signing and generated artifacts
+*.pem
+*.pfx
+*.p12
+*.altfy
+AltFy-x64-setup.exe*

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import "../components/VpnPage.css";
@@ -56,31 +56,13 @@ function countryCode(value: string) {
 }
 export function Flag({ flag, name }: { flag: string; name: string }) {
   const code = countryCode(`${flag} ${name}`);
-  const clip = `flag-${code}`;
-  const stripe = (y: number, color: string, height = 12) => <rect x="0" y={y} width="36" height={height} fill={color} />;
-  const vertical = (x: number, color: string, width: number) => <rect x={x} y="0" width={width} height="36" fill={color} />;
-  let design: ReactNode = null;
-  switch (code) {
-    case "nl": design = <>{stripe(0, "#ae1c28")}{stripe(12, "#fff")}{stripe(24, "#21468b")}</>; break;
-    case "eu": design = <><rect width="36" height="36" fill="#003399" />{Array.from({ length: 12 }, (_, i) => <circle key={i} cx={18 + Math.cos(i * Math.PI / 6) * 9} cy={18 + Math.sin(i * Math.PI / 6) * 9} r="1.15" fill="#ffcc00" />)}</>; break;
-    case "se": design = <><rect width="36" height="36" fill="#006aa7" /><rect x="10" width="4" height="36" fill="#fecc00" /><rect y="16" width="36" height="4" fill="#fecc00" /></>; break;
-    case "ru": design = <>{stripe(0, "#fff")}{stripe(12, "#0039a6")}{stripe(24, "#d52b1e")}</>; break;
-    case "de": design = <>{stripe(0, "#000", 12)}{stripe(12, "#dd0000", 12)}{stripe(24, "#ffce00", 12)}</>; break;
-    case "fi": design = <><rect width="36" height="36" fill="#fff" /><rect x="10" width="5" height="36" fill="#003580" /><rect y="15" width="36" height="5" fill="#003580" /></>; break;
-    case "us": design = <>{Array.from({ length: 13 }, (_, i) => stripe(i * 36 / 13, i % 2 ? "#fff" : "#b22234", 36 / 13))}<rect width="17" height="19" fill="#3c3b6e" />{Array.from({ length: 3 }, (_, row) => Array.from({ length: 3 }, (_, col) => <circle key={`${row}-${col}`} cx={3 + col * 5} cy={3 + row * 6} r=".8" fill="#fff" />))}</>; break;
-    case "tr": design = <><rect width="36" height="36" fill="#e30a17" /><circle cx="14" cy="18" r="8" fill="#fff" /><circle cx="17" cy="18" r="6.3" fill="#e30a17" /><path d="m23 13 1.5 3.5 3.8.2-3 2.3 1 3.7-3.3-2.1-3.2 2.1 1-3.7-3-2.3 3.8-.2z" fill="#fff" /></>; break;
-    case "kz": design = <><rect width="36" height="36" fill="#00afca" /><circle cx="18" cy="18" r="5" fill="#f7d116" /><path d="M18 10v16M10 18h16M12.3 12.3l11.4 11.4m0-11.4L12.3 23.7" stroke="#f7d116" strokeWidth="1.2" /><rect x="5" width="2" height="36" fill="#f7d116" /></>; break;
-    case "gb": design = <><rect width="36" height="36" fill="#012169" /><path d="m0 0 36 36M36 0 0 36" stroke="#fff" strokeWidth="8" /><path d="m0 0 36 36M36 0 0 36" stroke="#c8102e" strokeWidth="3.5" /><path d="M18 0v36M0 18h36" stroke="#fff" strokeWidth="11" /><path d="M18 0v36M0 18h36" stroke="#c8102e" strokeWidth="6" /></>; break;
-    case "pl": design = <>{stripe(0, "#fff", 18)}{stripe(18, "#dc143c", 18)}</>; break;
-    case "fr": design = <>{vertical(0, "#0055a4", 12)}{vertical(12, "#fff", 12)}{vertical(24, "#ef4135", 12)}</>; break;
-    case "lv": design = <>{stripe(0, "#9e3039", 15)}{stripe(15, "#fff", 6)}{stripe(21, "#9e3039", 15)}</>; break;
-    case "ee": design = <>{stripe(0, "#4891d9")}{stripe(12, "#000")}{stripe(24, "#fff")}</>; break;
-    case "ch": design = <><rect width="36" height="36" fill="#d52b1e" /><rect x="15" y="7" width="6" height="22" rx="1" fill="#fff" /><rect x="7" y="15" width="22" height="6" rx="1" fill="#fff" /></>; break;
-    case "jp": design = <><rect width="36" height="36" fill="#fff" /><circle cx="18" cy="18" r="8" fill="#bc002d" /></>; break;
-    case "sg": design = <><rect width="36" height="18" fill="#ed2939" />{stripe(18, "#fff", 18)}<circle cx="11" cy="9" r="5" fill="#fff" /><circle cx="13" cy="9" r="4" fill="#ed2939" />{Array.from({ length: 5 }, (_, i) => <circle key={i} cx={17 + Math.cos((i * 72 - 90) * Math.PI / 180) * 3.3} cy={9 + Math.sin((i * 72 - 90) * Math.PI / 180) * 3.3} r=".85" fill="#fff" />)}</>; break;
-  }
-  const [failed, setFailed] = useState(false);
-  return <span className="server-flag w-10 h-10 rounded-full flex items-center justify-center overflow-hidden shrink-0">{!code || failed ? <span>🌐</span> : design ? <svg className="w-10 h-10 rounded-full overflow-hidden shrink-0" viewBox="0 0 36 36" role="img" aria-label={code.toUpperCase()}><defs><clipPath id={clip}><circle cx="18" cy="18" r="18" /></clipPath></defs><g clipPath={`url(#${clip})`}>{design}</g></svg> : <img className="w-10 h-10 rounded-full overflow-hidden shrink-0" src={`https://flagcdn.com/w80/${code}.png`} alt={code.toUpperCase()} onError={() => setFailed(true)} />}</span>;
+  const [failed, setFailed] = useState("");
+  return <span className="server-flag w-10 h-10 rounded-full flex items-center justify-center overflow-hidden shrink-0">
+    {code && code !== failed
+      ? <img className="w-full h-full object-cover" src={"/flags/" + code + ".svg"}
+          alt={code.toUpperCase()} onError={() => setFailed(code)} />
+      : <span>🌐</span>}
+  </span>;
 }
 type Detector = { detect: (source: ImageBitmapSource) => Promise<{ rawValue: string }[]> };
 type DetectorConstructor = new (options: { formats: string[] }) => Detector;

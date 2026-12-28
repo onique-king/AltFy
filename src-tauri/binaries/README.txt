@@ -1,1 +1,1 @@
-Place tg-ws-proxy.exe in this directory before building the application.
+Components are downloaded on demand. Do not bundle third-party executables here.

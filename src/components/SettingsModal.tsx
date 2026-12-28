@@ -7,6 +7,7 @@ import { useLanguage, type Language } from "../i18n/translations";
 
 import { accents, defaults, fonts, themes, type AppSettings as Settings } from "../settings";
 import LinkConverterModal from "./LinkConverterModal";
+import { Backup, NetworkTools } from "./Maintenance";
 import ColorWheel from "./ColorWheel";
 
 function Toggle({ label, description, checked, disabled, onChange }: { label: string; description?: string; checked: boolean; disabled?: boolean; onChange: (value: boolean) => void }) { return <div className="settings-row"><div className="settings-copy"><span>{label}</span>{description && <small>{description}</small>}</div><button type="button" className={`switch${checked ? " on" : ""}`} role="switch" disabled={disabled} style={disabled ? { opacity: 0.5, cursor: "not-allowed" } : undefined} aria-label={label} aria-checked={checked} onClick={() => onChange(!checked)}><span /></button></div>; }
@@ -17,6 +18,8 @@ type Props = {
   onAppearanceChange: (settings: Settings) => void;
   onClose: () => void;
   onModeChange: (mode: Settings["mode"], next?: Settings) => void;
+  recover: () => Promise<void>;
+  restore: (next: Settings) => Promise<void>;
   onRerunSetup: () => void;
 };
 
@@ -67,7 +70,11 @@ function AppearanceSlider({ value, onSave, label, id, min, max, unit }: { label:
   );
 }
 
-export default function SettingsModal({ flushSettings, settings, onChange, onAppearanceChange, onClose, onModeChange, onRerunSetup }: Props) {
+export default function SettingsModal({ recover, restore, flushSettings, settings, onChange, onAppearanceChange, onClose, onModeChange, onRerunSetup }: Props) {
+  const [signed, setSigned] = useState(false);
+  useEffect(() => {
+    void invoke<boolean>("updates_configured").then(setSigned).catch(() => {});
+  }, []);
   const [fragmentationOpen, setFragmentationOpen] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [converter, setConverter] = useState(false);
@@ -177,6 +184,10 @@ export default function SettingsModal({ flushSettings, settings, onChange, onApp
             disabled={!settings.autostart} checked={settings.autostart && settings.connectWithWindows}
             onChange={value => update("connectWithWindows", value)} />
           <Toggle label={t("Сворачивать в трей при закрытии")} checked={settings.minimizeToTray} onChange={value=>update("minimizeToTray",value)}/>
+          <Toggle label={t("Автообновления AltFy", "AltFy auto updates")}
+            description={signed ? t("Проверять GitHub раз в день. Перед установкой спросить.", "Check GitHub daily. Ask before installing.")
+              : t("В сборке нет ключа обновлений", "No update key in this build")}
+            disabled={!signed} checked={signed && settings.autoUpdates} onChange={v => update("autoUpdates", v)} />
           <button type="button" className="settings-row settings-reconfigure" onClick={onRerunSetup}>
             <span className="settings-copy"><span>{t("Запустить первичную настройку заново", "Run initial setup again")}</span><small>{t("Повторно подобрать DPI и настроить TG-WS", "Re-scan DPI and configure TG-WS again")}</small></span>
             <RotateCcw size={16} aria-hidden="true" />
@@ -198,6 +209,9 @@ export default function SettingsModal({ flushSettings, settings, onChange, onApp
                   }} />
               </label>)}
           </div>
+          <Toggle label={t("Переподключать VPN", "Reconnect VPN")}
+            description={t("После обрыва, смены сети или выхода из сна. Проверка через Cloudflare.", "After a drop, network change or wake. Checks via Cloudflare.")}
+            checked={settings.autoReconnect} onChange={v => update("autoReconnect", v)} />
           <Toggle label={t("Разрешить подключения из LAN")} description={t("Другие устройства в сети смогут использовать ваш прокси без пароля. Включайте только в доверенной сети.","Other devices can use your proxy without a password. Enable only on trusted networks.")} checked={settings.lan} onChange={value=>update("lan",value)}/><Toggle label={t("Фрагментация")} checked={settings.fragmentation} onChange={value=>update("fragmentation",value)}/><Toggle label={t("Мультиплексор (Mux)")} checked={settings.mux} onChange={value=>update("mux",value)}/>
           {settings.fragmentation&&<><button type="button" className="settings-row settings-expand" aria-expanded={fragmentationOpen} onClick={()=>setFragmentationOpen(!fragmentationOpen)}>{t("Расширенные настройки фрагментации")}<ChevronDown size={17} className={fragmentationOpen?"expanded":""}/></button>{fragmentationOpen&&<div className="settings-fragment"><label>{t("Резервная задержка TLS, мс")}<input type="number" min="0" value={settings.packetInterval} onChange={e=>update("packetInterval",e.target.value)}/></label></div>}</>}
           <label className="settings-row"><span>{t("Предпочитаемый тип IP")}</span><CustomSelect value={settings.ipType} ariaLabel={t("Предпочитаемый тип IP")} options={options([["auto","Авто"],["ipv4","IPv4"],["ipv6","IPv6"],["ipv4_only","Только IPv4"]])} onChange={value=>update("ipType",value as Settings["ipType"])}/></label>
@@ -238,6 +252,7 @@ export default function SettingsModal({ flushSettings, settings, onChange, onApp
                 options={[1,3,5,10].map(n => ({value:String(n),label:n + t(" с", " s")}))}
                 onChange={v => update("pingTimeout", Number(v))} />
             </label>
+            <NetworkTools flush={flushSettings} recover={recover} />
             <Toggle label={t("Спидтест после подключения", "Speed test on connect")}
               description={t("Cloudflare через VPN · около 6 МБ за тест", "Cloudflare via VPN · about 6 MB per test")}
               checked={settings.autoSpeedTest} onChange={v => update("autoSpeedTest",v)} />
@@ -279,6 +294,7 @@ export default function SettingsModal({ flushSettings, settings, onChange, onApp
           </div>
         </section>
         <section className="settings-group"><h3>{t("Устройство и сброс")}</h3><div className="settings-card">
+          <Backup flush={flushSettings} restore={restore} />
           <div className="settings-row">
             <div className="settings-copy min-w-0 flex-1"><span>HWID</span>
               <small className="select-text break-all">{showHwid ? hwid : "••••••••••••••••"}</small>

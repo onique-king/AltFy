@@ -11,6 +11,7 @@ import DpiPage, { type DpiStrategy } from "./pages/DpiPage";
 import TgProxyPage, { loadTgConfig } from "./pages/TgProxyPage";
 import InfoPage from "./pages/InfoPage";
 import VpnPage, { type VpnServer } from "./pages/VpnPage";
+import UpdatePrompt from "./components/UpdatePrompt";
 import SettingsModal from "./components/SettingsModal";
 import NetworkBackground from "./components/NetworkBackground";
 import { useLanguage } from "./i18n/translations";
@@ -86,6 +87,7 @@ export default function App() {
   const [vpnServer, setVpnServer] = useState<VpnServer | null>(() => { try { const saved = localStorage.getItem("altfy-selected-vpn"); return saved ? JSON.parse(saved) : null; } catch { return null; } });
   const [vpnConnected, setVpnConnected] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
+  const wanted = useRef(false);
   const vpnConnecting = useRef(false);
   const vpnPollPausedUntil = useRef(0);
   const dpiPollPausedUntil = useRef(0);
@@ -212,6 +214,7 @@ export default function App() {
     vpnPollPausedUntil.current = Date.now() + 2000;
     if (!previous && !vpnServer) { setTab("vpn"); window.dispatchEvent(new CustomEvent("altfy-toast", { detail: "Сначала выберите VPN-сервер" })); return; }
     if (previous) {
+      wanted.current = false;
       setVpnConnected(false);
       try { await invoke("disconnect_vpn"); remember("vpn", false); }
       catch (error) { setVpnConnected(true); window.dispatchEvent(new CustomEvent("altfy-toast", { detail: String(error) })); }
@@ -222,7 +225,15 @@ export default function App() {
     const startedAt = Date.now();
     try {
       await flushSettings();
+      if (prefs.mode === "tun" && !await invoke<boolean>("is_elevated")) {
+        if (window.confirm(t("Для TUN нужны права администратора. Перезапустить AltFy? Для работы без повышения прав выберите системный прокси.",
+          "TUN requires administrator access. Restart AltFy? System proxy works without elevation."))) {
+          await invoke("restart_elevated");
+        }
+        return;
+      }
       await invoke("connect_vpn", { id: vpnServer!.id });
+      wanted.current = true;
       remember("vpn", true);
       setVpnConnected(true);
     } catch (error) {
@@ -290,6 +301,7 @@ export default function App() {
       if (!autoConnect || !server) return;
       await flushSettings();
       if (!await invoke<boolean>("get_vpn_status")) await invoke("connect_vpn", { id: server.id });
+      wanted.current = true;
       remember("vpn", true);
       setVpnConnected(true);
     })().catch(error => setToast({ id: Date.now(), message: String(error) })).finally(() => {
@@ -299,6 +311,89 @@ export default function App() {
       }
     });
   }, [ready]);
+
+  const [retrying, setRetrying] = useState(false);
+  const recover = async () => {
+    if (vpnConnecting.current || changingMode) throw Error(t("Подождите", "Please wait"));
+    wanted.current = false;
+    setRetrying(false);
+    remember("vpn", false);
+    remember("dpi", false);
+    vpnConnecting.current = true;
+    try {
+      await invoke("restore_network");
+    } finally {
+      vpnConnecting.current = false;
+      setVpnConnected(await invoke<boolean>("get_vpn_status"));
+      setBlocked(await invoke<boolean>("kill_switch_active"));
+    }
+  };
+
+  useEffect(() => {
+    setRetrying(false);
+    if (!ready || !prefs.autoReconnect || !vpnServer?.id || !isTauri()) return;
+    if (wanted.current && !vpnConnected) setRetrying(true);
+    let active = true;
+    let checking = false;
+    let last = Date.now();
+    let next = 0;
+    let delay = 3000;
+    let failures = 0;
+    const available = () => active && wanted.current && !vpnConnecting.current
+      && (navigator.onLine || blocked) && Date.now() >= vpnPollPausedUntil.current;
+    const check = async (changed = false) => {
+      const now = Date.now();
+      const woke = now - last > 30000;
+      last = now;
+      if (checking || !available() || (!changed && !woke && now < next)) return;
+      checking = true;
+      try {
+        const running = await invoke<boolean>("get_vpn_status");
+        if (!available()) return;
+        if (running) {
+          const reachable = await invoke("external_address", { proxy: true });
+          if (!available()) return;
+          if (reachable) {
+            failures = 0;
+            delay = 3000;
+            next = Date.now() + 60000;
+            return;
+          }
+          if (++failures < 2) {
+            next = Date.now() + 5000;
+            return;
+          }
+        }
+        await flushSettings();
+        if (!available()) return;
+        vpnConnecting.current = true;
+        setIsConnecting(true);
+        try {
+          await invoke("connect_vpn", { id: vpnServer.id });
+          setVpnConnected(true);
+          next = Date.now() + delay;
+          delay = Math.min(delay * 2, 120000);
+        } finally {
+          vpnConnecting.current = false;
+          setIsConnecting(false);
+        }
+      } catch {
+        next = Date.now() + delay;
+        delay = Math.min(delay * 2, 120000);
+      } finally { checking = false; }
+    };
+    const changed = () => void check(true);
+    const network = (navigator as Navigator & { connection?: EventTarget }).connection;
+    network?.addEventListener("change", changed);
+    window.addEventListener("online", changed);
+    const timer = window.setInterval(() => void check(), 3000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      network?.removeEventListener("change", changed);
+      window.removeEventListener("online", changed);
+    };
+  }, [ready, prefs.autoReconnect, vpnServer?.id, vpnConnected, blocked]);
 
   if (!ready) return null;
 
@@ -388,13 +483,29 @@ export default function App() {
       </div>
     </div>
     </>}
+    {retrying && !blocked && !vpnConnected && !isConnecting && <div className="app-toast" role="status">
+      {t("Переподключение VPN", "Reconnecting VPN")}
+      <button className="ml-3 underline" onClick={() => {
+        wanted.current = false;
+        remember("vpn", false);
+        setRetrying(false);
+      }}>{t("Отмена", "Cancel")}</button>
+    </div>}
     {blocked && !vpnConnected && !isConnecting && <div className="app-toast" role="alert">
       Kill Switch · {prefs.language === "en" ? "Internet blocked" : "Интернет заблокирован"}
-      <button className="ml-3 underline" onClick={() => invoke("disconnect_vpn").then(() => setBlocked(false))}>
+      <button className="ml-3 underline" onClick={() => {
+        wanted.current = false;
+        remember("vpn", false);
+        void invoke("disconnect_vpn").then(() => setBlocked(false));
+      }}>
         {prefs.language === "en" ? "Unblock" : "Разблокировать"}
       </button>
     </div>}
     {toast && <div className="app-toast" role="status" onClick={() => setToast(null)}>{toast.message}</div>}
-    {settings && <SettingsModal flushSettings={flushSettings} settings={prefs} onChange={updateSettings} onAppearanceChange={updateSettings} onClose={() => setSettings(false)} onModeChange={changeVpnMode} onRerunSetup={rerunSetup} />}
+    {!setup && <UpdatePrompt enabled={prefs.autoUpdates} />}
+    {settings && <SettingsModal recover={recover} restore={async next => {
+      if (vpnConnected || isConnecting || changingMode || blocked) throw Error(t("Сначала отключите VPN", "Disconnect VPN first"));
+      await saveSettings(next);
+    }} flushSettings={flushSettings} settings={prefs} onChange={updateSettings} onAppearanceChange={updateSettings} onClose={() => setSettings(false)} onModeChange={changeVpnMode} onRerunSetup={rerunSetup} />}
   </main>;
 }

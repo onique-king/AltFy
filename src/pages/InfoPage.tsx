@@ -4,7 +4,6 @@ import { listen } from "@tauri-apps/api/event";
 import { useLanguage } from "../i18n/translations";
 import AltFyWordmark from "../components/AltFyWordmark";
 import { Check, Copy, ExternalLink, Heart, RefreshCw, Star, Terminal, Trash2, X } from "lucide-react";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import "./InfoPage.css";
 
 type EngineLog = { engine?: string; stream?: string; message?: string };
@@ -36,6 +35,10 @@ export default function InfoPage({ active }: { active: boolean }) {
   const verifiedAt = useRef(0);
   const [verifying, setVerifying] = useState(true);
   const [updating, setUpdating] = useState("");
+  const [signed, setSigned] = useState(false);
+  useEffect(() => {
+    void invoke<boolean>("updates_configured").then(setSigned).catch(() => {});
+  }, []);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const logRef = useRef<HTMLPreElement>(null);
   const { language } = useLanguage();
@@ -134,7 +137,7 @@ export default function InfoPage({ active }: { active: boolean }) {
     } finally { setUpdating(""); }
   };
   const busy = checkingUpdate || !!updating || Object.values(progress).some(Boolean);
-  const github = (path = "") => void openUrl("https://github.com/onique-king/AltFy" + path).catch(e => toast(String(e)));
+  const github = (path = "") => void invoke("open_external_url", { url: "https://github.com/onique-king/AltFy" + path }).catch(e => toast(String(e)));
   const app = checks.app;
   return <section className="info-page">
     <div className="card about-card p-4 text-center">
@@ -153,7 +156,9 @@ export default function InfoPage({ active }: { active: boolean }) {
       </button>
       {app?.error && <p className="core-error">{app.error}</p>}
       {inventory && app?.latest && (newer(app.latest,inventory.app)
-        ? <button className="core-link mt-2" onClick={() => github("/releases/latest")}>{en ? "Download" : "Скачать"} AltFy v{app.latest} ↗</button>
+        ? <button className="core-link mt-2" onClick={() => signed
+            ? window.dispatchEvent(new CustomEvent("altfy-update", { detail: app.latest }))
+            : github("/releases/latest")}>{signed ? en ? "Update" : "Обновить" : en ? "Download" : "Скачать"} AltFy v{app.latest}</button>
         : <p className="info-caption">{en ? "AltFy is up to date" : "Установлена последняя версия AltFy"}</p>)}
     </div>
     <div className="card core-list p-4">

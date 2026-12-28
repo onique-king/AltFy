@@ -109,7 +109,12 @@ fn validate_telegram_link(url: &str) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn open_external_url(url: String) -> Result<(), String> {
-    validate_telegram_link(&url)?;
+    if !matches!(url.as_str(),
+        "https://github.com/onique-king/AltFy" |
+        "https://github.com/onique-king/AltFy/releases/latest"
+    ) {
+        validate_telegram_link(&url)?;
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -124,13 +129,13 @@ pub async fn open_external_url(url: String) -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
         if !status.success() {
-            return Err("Не удалось открыть Telegram".into());
+            return Err("Не удалось открыть ссылку".into());
         }
         Ok(())
     }
     #[cfg(not(windows))]
     {
-        Err("Открытие Telegram поддерживается только в Windows".into())
+        Err("Открытие ссылок поддерживается только в Windows".into())
     }
 }
 

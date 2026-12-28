@@ -21,6 +21,8 @@ pub struct AppSettings {
     pub connect_with_windows: bool,
     #[serde(alias = "auto_connect")]
     pub auto_connect: bool,
+    pub auto_reconnect: bool,
+    pub auto_updates: bool,
     #[serde(alias = "ping_type")]
     pub ping_type: String,
     #[serde(alias = "ping_timeout")]
@@ -69,6 +71,8 @@ impl Default for AppSettings {
             autostart: false,
             connect_with_windows: false,
             auto_connect: false,
+            auto_reconnect: false,
+            auto_updates: false,
             ping_type: "tcp".into(),
             ping_timeout: 3,
             auto_speed_test: true,

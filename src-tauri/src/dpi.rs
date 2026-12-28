@@ -48,7 +48,7 @@ pub async fn start_byedpi_auto(app: AppHandle) -> Result<String,String> {
         if TcpStream::connect_timeout(&address, Duration::from_millis(700)).is_ok() { ready=true; break; }
     }
     if !ready {
-        let _=Command::new("taskkill").args(["/F","/IM","ciadpi.exe"]).output().await;
+        stop_byedpi_child();
         fail(&app,"ByeDPI не отвечает на 127.0.0.1:10801 (проверьте ciadpi.exe)",true);
         return Err("ByeDPI не запустился: SOCKS5 127.0.0.1:10801 недоступен".into());
     }
@@ -69,7 +69,6 @@ pub async fn stop_byedpi(app: AppHandle) -> Result<(),String> {
     config.last_byedpi_enabled = false;
     config.restore = Some(zapret_preset().lock().is_ok_and(|preset| preset.is_some()));
     save_dpi_config(&app, &config)?;
-    let _ = Command::new("taskkill").args(["/F", "/IM", "ciadpi.exe"]).output().await;
     stop_byedpi_child();
     Ok(())
 }
@@ -255,17 +254,22 @@ async fn spawn_bat_with_options(app: &AppHandle, path: &Path, dir: &Path, label:
     Ok(())
 }
 
-async fn kill_winws() {
-    let mut children = processes().lock().map(|mut guard| std::mem::take(&mut *guard)).unwrap_or_default();
-    for child in &mut children {
-        let _ = child.kill().await;
+fn stop_owned_tree(child: &mut Child) {
+    // The tracked BAT interpreter owns the WinDivert process. Leave other installations alone.
+    if let Some(pid) = child.id() {
+        let mut command = std::process::Command::new("taskkill.exe");
+        #[cfg(windows)]
+        command.creation_flags(0x08000000);
+        let _ = command.args(["/F", "/PID", &pid.to_string(), "/T"]).output();
     }
+    let _ = child.start_kill();
+}
 
-    let mut cmd = Command::new("taskkill");
-    cmd.args(["/F", "/IM", "winws.exe", "/IM", "winws2.exe", "/T"]);
-    #[cfg(windows)]
-    cmd.as_std_mut().creation_flags(0x08000000);
-    let _ = cmd.status().await;
+async fn kill_winws() {
+    let children = processes().lock().map(|mut guard| std::mem::take(&mut *guard)).unwrap_or_default();
+    for mut child in children {
+        let _ = tokio::task::spawn_blocking(move || stop_owned_tree(&mut child)).await;
+    }
     tokio::time::sleep(Duration::from_millis(500)).await;
 }
 
@@ -287,20 +291,10 @@ pub fn stop_winws_on_exit() {
     if let Ok(mut preset) = zapret_preset().lock() { *preset = None; }
     DPI_SERVICES_OK.store(0, Ordering::Relaxed);
     if let Ok(mut children) = processes().lock() {
-        for child in children.iter_mut() {
-            let _ = child.start_kill();
+        for mut child in children.drain(..) {
+            stop_owned_tree(&mut child);
         }
     }
-    let mut cmd = std::process::Command::new("taskkill");
-    cmd.args(["/F", "/IM", "winws.exe", "/IM", "winws2.exe", "/T"]);
-    #[cfg(windows)]
-    cmd.creation_flags(0x08000000);
-    let _ = cmd.status();
-    let mut byedpi = std::process::Command::new("taskkill");
-    byedpi.args(["/F", "/IM", "ciadpi.exe", "/T"]);
-    #[cfg(windows)]
-    byedpi.creation_flags(0x08000000);
-    let _ = byedpi.status();
 }
 
 async fn spawn_checked(app: &AppHandle, mut cmd: Command, label: &str, toast: bool) -> Result<(), String> {
@@ -363,6 +357,9 @@ impl Candidate {
 
 #[tauri::command]
 pub async fn scan_dpi_strategies(app: AppHandle) -> Result<serde_json::Value, String> {
+    if !crate::maintenance::is_elevated() {
+        return Err("Для WinDivert нужны права администратора. Перезапустите AltFy через настройки сети.".into());
+    }
     DPI_SCAN_CANCEL.store(false, Ordering::Relaxed);
     let exe = crate::downloader::ensure_binary(&app, "winws.exe").await?;
     let dir = zapret_root(&exe);
@@ -534,6 +531,9 @@ pub async fn test_dpi_strategy(app: AppHandle, preset: String) -> Result<serde_j
 
 #[tauri::command]
 pub async fn start_zapret(app:AppHandle, preset:String, game_filter:Option<String>, ipset_filter:Option<String>)->Result<(),String> {
+    if !crate::maintenance::is_elevated() {
+        return Err("Для WinDivert нужны права администратора. Перезапустите AltFy через настройки сети.".into());
+    }
     let exe=crate::downloader::ensure_binary(&app,"winws.exe").await?;
     let dir=zapret_root(&exe);
     prepare_lists(&dir)?;
@@ -606,19 +606,9 @@ pub async fn get_system_dns()->Result<serde_json::Value,String>{
 }
 
 #[tauri::command]
-pub async fn set_system_dns(interface:String, address:Option<String>)->Result<String,String>{
- if interface.trim().is_empty() || interface.contains(char::is_control) { return Err("Не выбран сетевой интерфейс".into()); }
- let mut cmd = Command::new("powershell.exe");
- cmd.env("ALTFY_INTERFACE", interface);
- let script = if let Some(address) = address {
-     let ip = address.trim().parse::<std::net::IpAddr>().map_err(|_| "Укажите IP-адрес DNS-сервера")?;
-     cmd.env("ALTFY_DNS", ip.to_string());
-     "Set-DnsClientServerAddress -InterfaceAlias $env:ALTFY_INTERFACE -ServerAddresses $env:ALTFY_DNS -ErrorAction Stop"
- } else {
-     "Set-DnsClientServerAddress -InterfaceAlias $env:ALTFY_INTERFACE -ResetServerAddresses -ErrorAction Stop"
- };
- let output=cmd.args(["-NoProfile","-NonInteractive","-Command",script]).output().await.map_err(|e|e.to_string())?;
- if !output.status.success(){return Err(String::from_utf8_lossy(&output.stderr).trim().into());} Ok("DNS settings applied".into())
+pub async fn set_system_dns(app: AppHandle, interface: String, address: Option<String>) -> Result<String, String> {
+    crate::maintenance::change_dns(app, interface, address).await?;
+    Ok("DNS settings applied".into())
 }
 #[tauri::command]
 pub async fn repair_windivert()->Result<(),String>{kill_winws().await;let mut cmd=Command::new("sc");cmd.args(["stop","WinDivert"]);#[cfg(windows)]cmd.as_std_mut().creation_flags(0x08000000);let o=cmd.status().await.map_err(|e|e.to_string())?;if !o.success(){return Err(format!("sc stop WinDivert завершился с кодом {o}"));}Ok(())}

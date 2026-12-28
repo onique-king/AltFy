@@ -32,6 +32,8 @@ export type AppSettings = {
   autostart: boolean;
   connectWithWindows: boolean;
   autoConnect: boolean;
+  autoReconnect: boolean;
+  autoUpdates: boolean;
   pingType: "tcp" | "icmp" | "get" | "head";
   pingTimeout: number;
   autoSpeedTest: boolean;
@@ -67,6 +69,8 @@ export const defaults: AppSettings = {
   autostart: false,
   connectWithWindows: false,
   autoConnect: false,
+  autoReconnect: false,
+  autoUpdates: false,
   pingType: "tcp",
   pingTimeout: 3,
   autoSpeedTest: true,

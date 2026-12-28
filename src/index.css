@@ -451,7 +451,7 @@ svg { flex-shrink: 0; }
   background: var(--key-gloss), var(--accent);
   color: var(--on-accent);
 }
-:is(.settings-row > button:not(.switch), .close-button, .refresh-button, .server-menu-trigger, .sheet-heading button) {
+:is(.settings-row > button:not(.switch, .primary-action, .secondary-action), .close-button, .refresh-button, .server-menu-trigger, .sheet-heading button) {
   display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--control-radius);
 }
 :is(.primary-action, .secondary-action, .dpi-primary, .vpn-submit, .qr-action, .settings-reset,

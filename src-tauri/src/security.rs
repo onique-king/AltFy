@@ -4,7 +4,7 @@ use tauri::{AppHandle, Manager};
 const PREFIX: &[u8] = b"AltFy-DPAPI-1\0";
 
 #[cfg(windows)]
-fn crypt(data: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
+pub(crate) fn crypt(data: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
     use std::ptr::{null, null_mut};
     use windows_sys::Win32::{Foundation::LocalFree, Security::Cryptography::*};
     let input = CRYPT_INTEGER_BLOB {
@@ -48,7 +48,7 @@ fn crypt(data: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
 }
 
 #[cfg(not(windows))]
-fn crypt(_: &[u8], _: bool) -> Result<Vec<u8>, String> {
+pub(crate) fn crypt(_: &[u8], _: bool) -> Result<Vec<u8>, String> {
     Err("Для защищённого хранилища нужна Windows".into())
 }
 

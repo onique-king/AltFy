@@ -25,7 +25,11 @@ fn browser_user_agent(value: Option<&str>) -> &'static str {
 fn diagnostic_probe(url: &str) -> (bool, u64) {
     let started = Instant::now();
     let mut command = Command::new("curl.exe");
-    command.args(["-q", "-s", "-L", "--proto", "=http,https", "--proto-redir", "=http,https",
+    command.arg("-q");
+    if let Some((_, port)) = active_proxy() {
+        command.args(["--proxy", &format!("http://127.0.0.1:{port}"), "--noproxy", ""]);
+    }
+    command.args(["-s", "-L", "--proto", "=https", "--proto-redir", "=https",
         "-A", CHROME_WINDOWS_UA, "-o", "nul", "-w", "%{http_code}", "--max-time", "4", "--", url])
         .stdin(Stdio::null()).stderr(Stdio::null());
     #[cfg(windows)]
@@ -994,6 +998,9 @@ pub async fn connect_vpn(app: AppHandle, id: Option<String>) -> Result<(), Strin
     let state = load(&app)?;
     let id = id.or(state.selected_id).ok_or("Сначала выберите VPN-сервер")?;
     let server = state.servers.into_iter().find(|s| s.id == id).ok_or("VPN-сервер не найден")?;
+    if prefs.mode == "tun" && !crate::maintenance::is_elevated() {
+        return Err("Для TUN запустите AltFy от администратора через настройки сети".into());
+    }
     let exe = crate::downloader::ensure_binary(&app,"sing-box.exe").await?;
     if prefs.mode != "proxy" { crate::downloader::ensure_wintun(&exe).await?; }
     use std::io::Write;

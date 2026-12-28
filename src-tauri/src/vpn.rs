@@ -133,7 +133,6 @@ fn append_outbounds(items: &[Value], group: &str, servers: &mut Vec<Server>) {
     let mut nodes: Vec<_> = items.iter().filter_map(|v| singbox_server(v, group)).collect();
     let mut outbounds: Vec<_> = nodes.iter().map(|s| s.config.clone()).collect();
     outbounds.extend(items.iter().filter(|v| v["type"] == "direct").cloned());
-    // Drop references to placeholders, including groups left empty by their removal.
     loop {
         let tags: std::collections::HashSet<_> = outbounds.iter()
             .filter_map(|v| v["tag"].as_str().map(str::to_owned)).collect();

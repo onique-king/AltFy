@@ -180,7 +180,7 @@ export function useAppSettings() {
     try {
       localStorage.setItem(storageKey, JSON.stringify(next));
       localStorage.setItem("altfy-theme", next.theme);
-    } catch { /* Storage may be unavailable. */ }
+    } catch {}
     if (next.language !== settings.language) window.dispatchEvent(new Event("altfy-language"));
   };
   const saveSettings = async (next: AppSettings) => {

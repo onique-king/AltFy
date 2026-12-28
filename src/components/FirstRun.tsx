@@ -18,7 +18,7 @@ export function needsSetup() {
 }
 
 export function saveSetup(value: "pending" | "done") {
-  try { localStorage.setItem(key, value); } catch { /* Continue without persistence. */ }
+  try { localStorage.setItem(key, value); } catch {}
 }
 
 type Result = { name: string; id: string; avg_ping_ms: number; services_ok: number };
@@ -77,7 +77,6 @@ export default function FirstRun({ onFinish, onScan, tgEnabled, tgPending, onTg,
         if (state.zapret_running) await invoke("stop_dpi");
         setError(t("Сервисы не ответили. Проверьте подключение и повторите тест.", "No services responded. Check your connection and retry."));
       } else {
-        // The scanner ranks results by reachability, then latency.
         const items = results.map(item => ({
           id: item.id, name: item.name, engine: "Zapret", args: "",
           ping: item.avg_ping_ms, services: item.services_ok,

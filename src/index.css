@@ -435,7 +435,6 @@ svg { flex-shrink: 0; }
 .dialog.log-dialog { width: min(720px, 90vw); }
 .log-dialog pre { overflow-wrap: anywhere; max-height: 46vh; }
 
-/* The same raised edge on text, icon and segmented actions. */
 :is(.primary-action, .dpi-primary, .vpn-submit, .secondary-action, .dpi-close, .dialog-actions button,
     .qr-action, .settings-reset, .vpn-actions button, .subscription-empty-card button, .tg-actions button,
     .dpi-tile, .dpi-maintenance-button, .dpi-expand, .add-options button, .server-context-menu button,

@@ -382,8 +382,6 @@ pub async fn scan_dpi_strategies(app: AppHandle) -> Result<serde_json::Value, St
             "avg_ping_ms": 0, "phase": "start",
         }));
         kill_winws().await;
-        // Candidate failures are expected while probing. Keep details in the
-        // diagnostics log and report one summary after all candidates finish.
         if let Err(error) = spawn_bat(&app, &candidate.path, &dir, &name, false).await {
             if first_error.is_none() { first_error = Some(format!("{name}: {error}")); }
             results.push((index, id.clone(), name.clone(), 0, 0));

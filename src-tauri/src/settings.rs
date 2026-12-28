@@ -127,7 +127,6 @@ pub fn windows_startup() -> bool {
 
 #[cfg(windows)]
 fn migrate_legacy_task() -> Result<(), String> {
-    // Older builds registered this executable as an ONLOGON task.
     let task = || {
         let mut command = Command::new("schtasks.exe");
         command.creation_flags(0x08000000);

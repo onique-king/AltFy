@@ -125,7 +125,6 @@ export default function SpaceGlobe3D({ motionBlur }: { motionBlur: number }) {
         frame = requestAnimationFrame(draw);
       }
       const { yaw, pitch } = view;
-      // Project each moving dot back along its own path over a short shutter interval.
       const exposure = motion.matches ? 0 : strength.current * .6 / Math.max(dt, 8);
       const dx = (yaw - oldYaw) * exposure, dy = (pitch - oldPitch) * exposure;
       const trail = Math.hypot(dx, dy);
@@ -178,7 +177,6 @@ export default function SpaceGlobe3D({ motionBlur }: { motionBlur: number }) {
       const accent = style.color;
       ctx.fillStyle = landColor;
       ctx.lineCap = "round";
-      // Batch the trails in one stroke, keeping the globe outline and controls sharp.
       if (factor) {
         ctx.beginPath();
         for (const ring of rings) {

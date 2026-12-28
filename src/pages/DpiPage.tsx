@@ -31,8 +31,8 @@ export default function DpiPage({ byedpi, setByedpi, onComponents, strategies, o
     }).catch(error => { if (active) notify(String(error)); });
     return () => { active = false; };
   }, [panel]);
-  useEffect(() => { try { const saved = JSON.parse(localStorage.getItem("altfy-dpi-options") || "{}"); if (["Disable", "TCP and UDP", "TCP only", "UDP only"].includes(saved.game)) setGame(saved.game); if (["none", "loaded", "any"].includes(saved.ipset)) setIpset(saved.ipset); } catch { /* ignore invalid preferences */ } }, []);
-  useEffect(() => { try { localStorage.setItem("altfy-dpi-options", JSON.stringify({ game, ipset })); } catch { /* storage unavailable */ } }, [game, ipset]);
+  useEffect(() => { try { const saved = JSON.parse(localStorage.getItem("altfy-dpi-options") || "{}"); if (["Disable", "TCP and UDP", "TCP only", "UDP only"].includes(saved.game)) setGame(saved.game); if (["none", "loaded", "any"].includes(saved.ipset)) setIpset(saved.ipset); } catch {} }, []);
+  useEffect(() => { try { localStorage.setItem("altfy-dpi-options", JSON.stringify({ game, ipset })); } catch {} }, [game, ipset]);
   const items = [...strategies].sort((a,b)=>b.services-a.services||a.ping-b.ping);
   const selected = items.find(item=>item.id===activeId);
   const engines = [enabled && "Zapret", byedpi && "ByeDPI"].filter(Boolean).join(" + ");
@@ -80,8 +80,6 @@ export default function DpiPage({ byedpi, setByedpi, onComponents, strategies, o
     const subscription = listen<{ message: string }>("engine-error", ({ payload }) => {
       if (disposed || !payload?.message) return;
       if (/windivert/i.test(payload.message)) setDriverReport(payload.message);
-      // A scan intentionally tries several presets. Keep candidate failures in
-      // diagnostics and show one summary after the scan instead of a toast per preset.
       if (!testing) notify(payload.message);
     });
     return () => {

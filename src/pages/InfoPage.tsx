@@ -66,7 +66,6 @@ export default function InfoPage({ active }: { active: boolean }) {
   useEffect(() => {
     if (!isTauri()) return;
     let disposed = false;
-    // Show file presence immediately, then verify the version stamps off the UI thread.
     invoke<Inventory>("get_binary_status", { quick: true })
       .then(result => { if (!disposed) setInventory(previous => previous ?? result); })
       .catch(() => {}) // The full scan reports errors.

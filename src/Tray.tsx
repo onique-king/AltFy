@@ -12,7 +12,6 @@ type Status = {
   vpn: boolean; busy: boolean; dpi: boolean; tg: boolean; tgPending: boolean; dark: boolean;
 };
 
-// Keep service operations in the main window, including its startup and restore logic.
 export function useTray(status: Status, prefs: AppSettings, run: (action: Action) => Promise<void>) {
   const channel = useRef<BroadcastChannel | null>(null);
   const snapshot = JSON.stringify(status);

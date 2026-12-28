@@ -7,13 +7,7 @@ src-tauri/binaries/*.sys
 
 .vscode/
 .vite/
-.agents/
 release/
-opencode.json
-.opencode/
-
-AGENTS.md
-CLAUDE.md
 
 # Local settings, subscriptions and runtime data
 settings.json

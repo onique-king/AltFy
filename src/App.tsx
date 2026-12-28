@@ -21,7 +21,6 @@ import "@fontsource-variable/noto-sans-sc";
 import "@fontsource-variable/jetbrains-mono";
 import "./index.css";
 
-// Keep the sky fixed across status updates and tab changes.
 const stars = Array.from({ length: 340 }, (_, i) => {
   const size = .8 + Math.random() ** 3 * 1.6;
   const twinkle = Math.random() < .22;
@@ -41,7 +40,7 @@ function remembered(service: string) {
 
 function remember(service: string, enabled: boolean) {
   try { localStorage.setItem("altfy-" + service + "-enabled", String(enabled)); }
-  catch { /* Storage may be unavailable. */ }
+  catch {}
 }
 
 type DpiStatus = { running: boolean; zapret_running: boolean; byedpi_running: boolean; restore: boolean | null };
@@ -96,7 +95,7 @@ export default function App() {
   const [dpiStrategies, setDpiStrategies] = useState<DpiStrategy[]>(() => { try { const saved = localStorage.getItem("altfy-dpi-strategies"); return saved ? JSON.parse(saved) : []; } catch { return []; } });
   const [activeDpiId, setActiveDpiId] = useState(() => { try { return localStorage.getItem("altfy-active-dpi") || "zapret"; } catch { return "zapret"; } });
   const [dpiAutoSelect, setDpiAutoSelect] = useState(() => { try { return localStorage.getItem("altfy-dpi-auto") === "true"; } catch { return false; } });
-  useEffect(() => { try { localStorage.setItem("altfy-dpi-auto", String(dpiAutoSelect)); } catch { /* Storage may be unavailable. */ } }, [dpiAutoSelect]);
+  useEffect(() => { try { localStorage.setItem("altfy-dpi-auto", String(dpiAutoSelect)); } catch {} }, [dpiAutoSelect]);
   const [dpiEnabled, setDpiEnabled] = useState(false);
   const [zapret, setZapret] = useState(false);
   const [byedpi, setByedpi] = useState(false);
@@ -108,7 +107,7 @@ export default function App() {
   const changeDpiEnabled = (enabled: boolean) => { dpiPollPausedUntil.current = Date.now() + 2000; setDpiEnabled(enabled); window.dispatchEvent(new Event("altfy-dpi-toggle")); };
   useEffect(() => {
     let mounted = true;
-    const refresh = async () => { if (Date.now() < dpiPollPausedUntil.current) return; try { const state = await invoke<DpiStatus>("get_dpi_state"); if (mounted && Date.now() >= dpiPollPausedUntil.current) syncDpi(state); } catch { /* Backend unavailable in browser preview. */ } };
+    const refresh = async () => { if (Date.now() < dpiPollPausedUntil.current) return; try { const state = await invoke<DpiStatus>("get_dpi_state"); if (mounted && Date.now() >= dpiPollPausedUntil.current) syncDpi(state); } catch {} };
     void refresh();
     const timer = window.setInterval(refresh, 2000);
     return () => { mounted = false; window.clearInterval(timer); };
@@ -165,7 +164,7 @@ export default function App() {
       return false;
     } finally { tgBusy.current = false; setTgPending(false); }
   };
-  useEffect(() => { try { if (vpnServer) localStorage.setItem("altfy-selected-vpn", JSON.stringify({ id: vpnServer.id, name: vpnServer.name, flag: vpnServer.flag, protocol: vpnServer.protocol, ping: vpnServer.ping })); else localStorage.removeItem("altfy-selected-vpn"); } catch { /* Storage may be unavailable. */ } }, [vpnServer]);
+  useEffect(() => { try { if (vpnServer) localStorage.setItem("altfy-selected-vpn", JSON.stringify({ id: vpnServer.id, name: vpnServer.name, flag: vpnServer.flag, protocol: vpnServer.protocol, ping: vpnServer.ping })); else localStorage.removeItem("altfy-selected-vpn"); } catch {} }, [vpnServer]);
   useEffect(() => {
     let mounted = true;
     const refreshVpn = async () => {
@@ -177,7 +176,7 @@ export default function App() {
           setVpnConnected(connected);
           setBlocked(blocked);
         }
-      } catch { /* Backend unavailable in browser preview. */ }
+      } catch {}
     };
     void refreshVpn();
     const timer = window.setInterval(refreshVpn, 1000);
@@ -245,8 +244,8 @@ export default function App() {
       setIsConnecting(false);
     }
   };
-  useEffect(() => { try { localStorage.setItem("altfy-dpi-strategies", JSON.stringify(dpiStrategies)); } catch { /* Storage may be unavailable. */ } }, [dpiStrategies]);
-  useEffect(() => { try { localStorage.setItem("altfy-active-dpi", activeDpiId); } catch { /* Storage may be unavailable. */ } }, [activeDpiId]);
+  useEffect(() => { try { localStorage.setItem("altfy-dpi-strategies", JSON.stringify(dpiStrategies)); } catch {} }, [dpiStrategies]);
+  useEffect(() => { try { localStorage.setItem("altfy-active-dpi", activeDpiId); } catch {} }, [activeDpiId]);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") setSettings(false); };
     window.addEventListener("keydown", onKeyDown);

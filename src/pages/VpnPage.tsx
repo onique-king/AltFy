@@ -30,7 +30,7 @@ function loadServers(): VpnServer[] {
   try {
     const value = JSON.parse(localStorage.getItem("altfy-vpn-servers") || "[]");
     return Array.isArray(value) ? value.filter((server: VpnServer) => !["nl", "de", "fi", "travel-us", "travel-jp", "work-gb", "work-ch"].includes(server.id)) : [];
-  } catch { /* storage unavailable */ }
+  } catch {}
   return [];
 }
 const flagCountries = ["eu", "nl", "se", "ru", "de", "fi", "us", "tr", "kz", "gb", "pl", "fr", "lv", "ee", "ch", "jp", "sg"] as const;
@@ -109,7 +109,6 @@ export default function VpnPage({ hideHwid, onAllowHwid, flushSettings, selected
     const measure = () => {
       if (!page.clientHeight) return;
       const top = carousel.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop;
-      // Exclude the entire description, including the optional expand button.
       const other = carousel.offsetHeight - text.closest<HTMLElement>(".subscription-description")!.offsetHeight;
       const available = page.clientHeight - top - other - parseFloat(getComputedStyle(page).paddingBottom);
       const line = parseFloat(getComputedStyle(text).lineHeight);
@@ -124,7 +123,7 @@ export default function VpnPage({ hideHwid, onAllowHwid, flushSettings, selected
     return () => observer.disconnect();
   }, [current?.description, current?.id, subscriptions.length]);
   const visibleServers = current ? servers.filter(server => server.group === current.id) : servers;
-  const loadState = async () => { try { const state = await invoke<{servers: VpnServer[]; subscriptions: Subscription[]}>('get_vpn_state'); setServers(state.servers || []); setSubscriptionsState(state.subscriptions || []); } catch { /* Backend unavailable in browser preview. */ } };
+  const loadState = async () => { try { const state = await invoke<{servers: VpnServer[]; subscriptions: Subscription[]}>('get_vpn_state'); setServers(state.servers || []); setSubscriptionsState(state.subscriptions || []); } catch {} };
   useEffect(() => {
     void loadState();
     window.addEventListener("altfy-subscription-imported", loadState);
@@ -133,7 +132,7 @@ export default function VpnPage({ hideHwid, onAllowHwid, flushSettings, selected
   useEffect(() => { setIndex(value => subscriptions.length ? Math.min(Math.max(value, 0), subscriptions.length - 1) : 0); }, [subscriptions.length]);
   useEffect(() => {
     if (!isTauri()) {
-      try { localStorage.setItem("altfy-vpn-servers", JSON.stringify(servers)); } catch { /* browser preview */ }
+      try { localStorage.setItem("altfy-vpn-servers", JSON.stringify(servers)); } catch {}
     }
     if (!selectedId) return;
     const selected = servers.find(s => s.id === selectedId);

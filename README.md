@@ -1,3 +1,5 @@
+[Русский](README.md) · [English](README.en.md) · [简体中文](README.zh.md)
+
 <div align="center">
   <img src="logo.png" width="100" alt="AltFy">
 
@@ -5,7 +7,7 @@
 
 **VPN, обход DPI и прокси для Telegram в одном приложении для Windows**
 
-[**Скачать для Windows x64**](https://github.com/onique-king/AltFy/releases/latest) · [Telegram](https://t.me/AltFyClient) · [Что нового](https://github.com/onique-king/AltFy/releases) · [Сообщить об ошибке](https://github.com/onique-king/AltFy/issues)
+[**Скачать для Windows x64**](https://github.com/onique-king/AltFy/releases/latest) · [Telegram](https://t.me/AltFyProject) · [Что нового](https://github.com/onique-king/AltFy/releases) · [Сообщить об ошибке](https://github.com/onique-king/AltFy/issues)
 
 </div>
 
@@ -30,6 +32,8 @@
 1. Скачайте **EXE** для обычной установки или **MSI** для Windows Installer. Достаточно одного файла.
 2. Запустите AltFy. При первом использовании клиент скачает нужные сетевые компоненты.
 3. На вкладке **VPN** нажмите **Добавить подписку или ключ**. После импорта нажмите **Пинг всех**, выберите сервер и нажмите **Подключить**.
+
+Повторный запуск открывает работающее окно, даже если AltFy свёрнут в трей. Для TUN и Zapret подтвердите перезапуск с правами администратора, затем повторите действие. Завершить сеанс можно в разделе **Настройки → Безопасность**.
 
 По умолчанию провайдер подписки получает HWID. Перед импортом это можно отключить в разделе **Настройки → Безопасность**. [Подробнее о данных](PRIVACY.md)
 
@@ -63,7 +67,7 @@
 <details>
 <summary>Как проверить установщик 2.0.1</summary>
 
-Проверьте наличие подписи Windows Authenticode в свойствах установщика и сверьте издателя с описанием выпуска. В старых выпусках подпись может отсутствовать. Сравните результат команды PowerShell для своего файла с записью в `SHA256SUMS.txt` из того же релиза.
+Проверьте наличие подписи Windows Authenticode в свойствах установщика и сверьте издателя с описанием выпуска. Заявка в SignPath находится на рассмотрении. Сравните результат команды PowerShell для своего файла с записью в `SHA256SUMS.txt` из того же релиза.
 
 ```powershell
 Get-FileHash .\AltFy-x64-setup.exe -Algorithm SHA256
@@ -85,10 +89,10 @@ Get-FileHash .\AltFy-x64.msi -Algorithm SHA256
 
 ## На связи
 
-Новости версий и советы по настройке — в [@AltFyClient](https://t.me/AltFyClient).
+Новости версий и советы по настройке — в [@AltFyProject](https://t.me/AltFyProject).
 
 Нашли ошибку? [Создайте Issue](https://github.com/onique-king/AltFy/issues/new) и укажите версии Windows и AltFy, режим подключения и шаги для повторения. Скройте ключи, QR-коды, ссылки подписок и HWID.
 
 ---
 
-[Code signing policy](RELEASING.md#code-signing-policy) · [Сборка](BUILD.md) · [Планы](ROADMAP.md) · [Лицензия MIT](LICENSE) · [Сторонние компоненты](THIRD_PARTY.md)
+[Code signing policy](RELEASING.md#code-signing-policy) · [Сборка](BUILD.md) · [Планы](ROADMAP.md) · [Лицензия MIT](LICENSE.ru.md) · [Сторонние компоненты](THIRD_PARTY.md)

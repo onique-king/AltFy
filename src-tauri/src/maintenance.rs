@@ -47,7 +47,7 @@ pub async fn restart_elevated(app: AppHandle) -> Result<(), String> {
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut cmd =
-        powershell("Start-Process -FilePath $env:ALTFY_EXE -Verb RunAs -ErrorAction Stop");
+        powershell("Start-Process -FilePath $env:ALTFY_EXE -ArgumentList '--after-elevation' -Verb RunAs -ErrorAction Stop");
     execute(cmd.env("ALTFY_EXE", exe)).await?;
     app.exit(0);
     Ok(())

@@ -37,7 +37,36 @@
   "bundle": {
     "active": true,
     "targets": ["nsis", "msi"],
-    "resources": ["binaries/README.txt", "../LICENSE", "../THIRD_PARTY.md", "../PRIVACY.md", "../NOTICES.txt"],
+    "resources": [
+      "binaries/README.txt",
+      "../LICENSE",
+      "../THIRD_PARTY.md",
+      "../PRIVACY.md",
+      "../NOTICES.txt",
+      "../PRIVACY.en.md",
+      "../PRIVACY.zh.md",
+      "../THIRD_PARTY.en.md",
+      "../THIRD_PARTY.zh.md"
+    ],
+    "windows": {
+      "nsis": {
+        "languages": [
+          "English",
+          "Russian",
+          "SimpChinese"
+        ],
+        "displayLanguageSelector": true,
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "sidebarImage": "windows/sidebar.bmp",
+        "headerImage": "windows/header.bmp",
+        "uninstallerHeaderImage": "windows/header.bmp",
+        "installerHooks": "windows/branding.nsh"
+      },
+      "wix": {
+        "bannerPath": "windows/banner.bmp"
+      }
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

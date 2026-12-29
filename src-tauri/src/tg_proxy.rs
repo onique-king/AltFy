@@ -21,10 +21,10 @@ struct RunningProxy {
 
 // Windows closes our last job handle even when AltFy crashes or is forcibly closed.
 #[cfg(windows)]
-fn proxy_job(child: &Child) -> std::io::Result<std::os::windows::io::OwnedHandle> {
+pub(crate) fn proxy_job(child: &Child) -> std::io::Result<std::os::windows::io::OwnedHandle> {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use windows_sys::Win32::System::JobObjects::*;
-    let process = child.raw_handle().ok_or_else(|| std::io::Error::other("TG-WS завершился"))?;
+    let process = child.raw_handle().ok_or_else(|| std::io::Error::other("Процесс завершился"))?;
     let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     // SAFETY: CreateJobObjectW returns a new owned handle or NULL. The child

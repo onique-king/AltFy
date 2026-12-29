@@ -1,4 +1,4 @@
-Windows x64 dependencies (including Rust build dependencies)
+Windows x64 dependencies (including Rust build dependencies) · Зависимости Windows x64, включая сборочные пакеты Rust · Windows x64 依赖项（含 Rust 构建依赖）
 Cargo adler2@2.0.1 — 0BSD OR MIT OR Apache-2.0
 Cargo aho-corasick@1.1.5 — Unlicense OR MIT
 Cargo alloc-no-stdlib@3.0.0 — BSD-3-Clause
@@ -320,7 +320,7 @@ npm react-dom@19.3.1 — MIT
 npm react@19.3.1 — MIT
 npm scheduler@0.28.0 — MIT
 
-Flags
+Flags · Флаги · 旗帜
 (The MIT License)
 
 Copyright (c) 2020 @catamphetamine <purecatamphetamine@gmail.com>

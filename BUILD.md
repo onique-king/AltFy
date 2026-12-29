@@ -1,3 +1,5 @@
+[Русский](BUILD.md) · [English](BUILD.en.md) · [简体中文](BUILD.zh.md)
+
 # Сборка из исходников
 
 Для Windows x64 нужны Git, Node.js 24 LTS с npm, Rust через rustup, Visual Studio Build Tools 2022 с пакетом «Разработка классических приложений на C++», MSVC x64, Windows SDK и WebView2 Runtime.

@@ -4,9 +4,15 @@ use tokio::{io::{AsyncBufReadExt, BufReader}, process::{Child, Command}};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-static BYEDPI_PROCESS: Mutex<Option<Child>> = Mutex::new(None);
+struct ByeDpi {
+    child: Child,
+    #[cfg(windows)]
+    _job: std::os::windows::io::OwnedHandle,
+}
+
+static BYEDPI_PROCESS: Mutex<Option<ByeDpi>> = Mutex::new(None);
+static BYEDPI_CHANGE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static PROCESSES: OnceLock<Mutex<Vec<Child>>> = OnceLock::new();
-static BYEDPI_ACTIVE: AtomicBool = AtomicBool::new(false);
 static ZAPRET_PRESET: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 static DPI_SERVICES_OK: AtomicUsize = AtomicUsize::new(0);
 static DPI_SCAN_CANCEL: AtomicBool = AtomicBool::new(false);
@@ -18,12 +24,34 @@ fn save_dpi_config(app: &AppHandle, state: &DpiConfigState) -> Result<(), String
 fn zapret_preset() -> &'static Mutex<Option<String>> { ZAPRET_PRESET.get_or_init(|| Mutex::new(None)) }
 const BYEDPI_ENDPOINT: &str = "socks5h://127.0.0.1:10801";
 fn processes() -> &'static Mutex<Vec<Child>> { PROCESSES.get_or_init(|| Mutex::new(Vec::new())) }
-pub fn byedpi_active() -> bool { BYEDPI_ACTIVE.load(Ordering::Relaxed) }
+pub fn byedpi_active() -> bool {
+    let Ok(mut slot) = BYEDPI_PROCESS.lock() else { return false };
+    let Some(process) = slot.as_mut() else { return false };
+    if matches!(process.child.try_wait(), Ok(Some(_))) {
+        *slot = None;
+        return false;
+    }
+    true
+}
+
 fn log(app: &AppHandle, stream: &str, message: impl AsRef<str>) { let _ = app.emit("engine-log", serde_json::json!({"engine":"dpi","stream":stream,"message":crate::security::redact(message.as_ref())})); }
 fn fail(app: &AppHandle, message: &str, toast: bool) { log(app, "stderr", message); if toast { let _ = app.emit("engine-error", serde_json::json!({"engine":"zapret","message":message})); } }
 
 #[tauri::command]
 pub async fn start_byedpi_auto(app: AppHandle) -> Result<String,String> {
+    let _change = BYEDPI_CHANGE.lock().await;
+    start_byedpi_locked(app).await
+}
+
+// All manual and restore paths hold BYEDPI_CHANGE through the entire start.
+async fn start_byedpi_locked(app: AppHandle) -> Result<String, String> {
+    if byedpi_active() {
+        return Ok("127.0.0.1:10801".into());
+    }
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], 10801));
+    if TcpStream::connect_timeout(&address, Duration::from_millis(300)).is_ok() {
+        return Err("Порт ByeDPI 10801 уже занят другим процессом".into());
+    }
     let exe = crate::downloader::ensure_binary(&app,"ciadpi.exe").await?;
     let variants: [&[&str];4] = [&["--split= miktls"], &["--disorder=1"], &["--fake=1"], &["--oob=1"]];
     let hosts = ["www.youtube.com:443","discord.com:443","google.com:443"];
@@ -42,6 +70,7 @@ pub async fn start_byedpi_auto(app: AppHandle) -> Result<String,String> {
     #[cfg(windows)]
     command.creation_flags(0x08000000); // CREATE_NO_WINDOW
     let mut child = command
+        .kill_on_drop(true)
         .args(["-i", "127.0.0.1", "-p", "10801"])
         .args(strategy)
         .stdin(Stdio::null())
@@ -49,37 +78,47 @@ pub async fn start_byedpi_auto(app: AppHandle) -> Result<String,String> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    let job = crate::tg_proxy::proxy_job(&child).map_err(|e| e.to_string())?;
     pipe(&mut child, &app, "ciadpi.exe");
-    *BYEDPI_PROCESS.lock().map_err(|e|e.to_string())? = Some(child);
-    let address: std::net::SocketAddr = "127.0.0.1:10801".parse().map_err(|e:std::net::AddrParseError|e.to_string())?;
-    let mut ready=false;
+    let mut ready = false;
     for _ in 0..6 {
         tokio::time::sleep(Duration::from_millis(300)).await;
-        if TcpStream::connect_timeout(&address, Duration::from_millis(700)).is_ok() { ready=true; break; }
+        if child.try_wait().map_err(|e| e.to_string())?.is_some() {
+            break;
+        }
+        if TcpStream::connect_timeout(&address, Duration::from_millis(700)).is_ok() {
+            ready = child.try_wait().map_err(|e| e.to_string())?.is_none();
+            break;
+        }
     }
     if !ready {
-        stop_byedpi_child();
+        let _ = child.kill().await;
         fail(&app,"ByeDPI не отвечает на 127.0.0.1:10801 (проверьте ciadpi.exe)",true);
         return Err("ByeDPI не запустился: SOCKS5 127.0.0.1:10801 недоступен".into());
     }
-    BYEDPI_ACTIVE.store(true, Ordering::Relaxed);
     let mut config = load_dpi_config(&app)?;
     config.restore = Some(true);
     config.has_configured_dpi = true;
     config.last_byedpi_enabled = true;
     save_dpi_config(&app, &config)?;
+    *BYEDPI_PROCESS.lock().map_err(|e| e.to_string())? = Some(ByeDpi {
+        child,
+        #[cfg(windows)]
+        _job: job,
+    });
     log(&app,"stdout",format!("ByeDPI started on 127.0.0.1:10801; preset {best}"));
     Ok("127.0.0.1:10801".into())
 }
 
 #[tauri::command]
 pub async fn stop_byedpi(app: AppHandle) -> Result<(),String> {
-    BYEDPI_ACTIVE.store(false, Ordering::Relaxed);
+    let _change = BYEDPI_CHANGE.lock().await;
+    stop_byedpi_child();
     let mut config = load_dpi_config(&app)?;
     config.last_byedpi_enabled = false;
     config.restore = Some(zapret_preset().lock().is_ok_and(|preset| preset.is_some()));
     save_dpi_config(&app, &config)?;
-    stop_byedpi_child();
     Ok(())
 }
 
@@ -284,9 +323,10 @@ async fn kill_winws() {
 }
 
 fn stop_byedpi_child() {
-    BYEDPI_ACTIVE.store(false, Ordering::Relaxed);
     if let Ok(mut slot) = BYEDPI_PROCESS.lock() {
-        if let Some(mut child) = slot.take() { let _ = child.start_kill(); }
+        if let Some(mut process) = slot.take() {
+            let _ = process.child.start_kill();
+        }
     }
 }
 
@@ -569,6 +609,7 @@ pub async fn start_zapret(app:AppHandle, preset:String, game_filter:Option<Strin
 pub async fn stop_dpi(app: AppHandle)->Result<(),String>{kill_winws().await;if let Ok(mut current)=zapret_preset().lock(){*current=None;}DPI_SERVICES_OK.store(0,Ordering::Relaxed);let mut config=load_dpi_config(&app)?;config.last_zapret_enabled=false;config.restore=Some(byedpi_active());save_dpi_config(&app,&config)?;Ok(())}
 #[tauri::command]
 pub async fn set_dpi_enabled(app: AppHandle, enabled: bool, game_filter: Option<String>, ipset_filter: Option<String>) -> Result<(), String> {
+    let _change = BYEDPI_CHANGE.lock().await;
     if !enabled {
         disable_restore(&app)?;
         kill_winws().await;
@@ -586,12 +627,12 @@ pub async fn set_dpi_enabled(app: AppHandle, enabled: bool, game_filter: Option<
         }
     }
     if config.last_byedpi_enabled && !byedpi_active() {
-        if let Err(error) = start_byedpi_auto(app).await { errors.push(error); }
+        if let Err(error) = start_byedpi_locked(app).await { errors.push(error); }
     }
     if errors.is_empty() { Ok(()) } else { Err(errors.join(", ")) }
 }
 #[tauri::command]
-pub fn get_dpi_state(app: AppHandle)->serde_json::Value{let preset=zapret_preset().lock().ok().and_then(|current|current.clone());let config=load_dpi_config(&app).unwrap_or_default();serde_json::json!({"restore":config.restore,"zapret_running":preset.is_some(),"byedpi_running":byedpi_active(),"running":preset.is_some()||BYEDPI_ACTIVE.load(Ordering::Relaxed),"preset":preset.or(config.selected_preset.clone()),"services_ok":DPI_SERVICES_OK.load(Ordering::Relaxed),"services_total":DPI_TARGETS.len(),"has_configured_dpi":config.has_configured_dpi,"last_zapret_enabled":config.last_zapret_enabled,"last_byedpi_enabled":config.last_byedpi_enabled,"selected_preset":config.selected_preset})}
+pub fn get_dpi_state(app: AppHandle)->serde_json::Value{let preset=zapret_preset().lock().ok().and_then(|current|current.clone());let config=load_dpi_config(&app).unwrap_or_default();serde_json::json!({"restore":config.restore,"zapret_running":preset.is_some(),"byedpi_running":byedpi_active(),"running":preset.is_some()||byedpi_active(),"preset":preset.or(config.selected_preset.clone()),"services_ok":DPI_SERVICES_OK.load(Ordering::Relaxed),"services_total":DPI_TARGETS.len(),"has_configured_dpi":config.has_configured_dpi,"last_zapret_enabled":config.last_zapret_enabled,"last_byedpi_enabled":config.last_byedpi_enabled,"selected_preset":config.selected_preset})}
 #[tauri::command]
 pub fn list_zapret_presets(app:AppHandle)->Result<Vec<String>,String>{
     let dirs=[app.path().resource_dir().ok().map(|p|p.join("binaries").join("zapret")),std::env::current_exe().ok().and_then(|p|p.parent().map(|p|p.join("binaries").join("zapret"))),app.path().app_local_data_dir().ok().map(|p|p.join("binaries").join("zapret")),Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries").join("zapret"))];
@@ -642,4 +683,36 @@ mod tests {
         assert!(!cleaned.to_ascii_lowercase().contains("start "));
         assert!(discover_presets(Path::new("." )).iter().all(|(name, _)| name.to_ascii_lowercase().starts_with("general")));
     }
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn byedpi_reuses_a_live_child_and_clears_exited_children() {
+    tauri::async_runtime::block_on(async {
+        let _change = BYEDPI_CHANGE.lock().await;
+        for _ in 0..2 {
+            let mut child = Command::new("cmd.exe")
+                .args(["/D", "/C", "set /p value="])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .creation_flags(0x08000000)
+                .kill_on_drop(true)
+                .spawn()
+                .unwrap();
+            let input = child.stdin.take().unwrap();
+            let pid = child.id();
+            let job = crate::tg_proxy::proxy_job(&child).unwrap();
+            *BYEDPI_PROCESS.lock().unwrap() = Some(ByeDpi { child, _job: job });
+            assert!(byedpi_active());
+            assert!(byedpi_active());
+            assert_eq!(BYEDPI_PROCESS.lock().unwrap().as_ref().unwrap().child.id(), pid);
+            drop(input);
+            tokio::time::timeout(Duration::from_secs(3), async {
+                while byedpi_active() {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            }).await.unwrap();
+            assert!(BYEDPI_PROCESS.lock().unwrap().is_none());
+        }
+    });
 }

@@ -1,6 +1,8 @@
 mod downloader;
 mod dpi;
 mod guard;
+#[cfg(windows)]
+mod instance;
 mod maintenance;
 #[cfg(windows)]
 mod proxy_settings;
@@ -69,6 +71,15 @@ fn tray_action(app: tauri::AppHandle, action: &str) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(windows)]
+    let instance = match instance::Instance::acquire() {
+        Ok(Some(instance)) => instance,
+        Ok(None) => return,
+        Err(error) => {
+            eprintln!("AltFy startup failed: {error}");
+            return;
+        }
+    };
     let app = tauri::Builder::default()
         .setup(|app| {
             let handle = app.handle().clone();
@@ -200,6 +211,8 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
+    #[cfg(windows)]
+    instance.listen(app.handle().clone()).expect("AltFy activation listener");
     app.run(|_, event| {
         if matches!(
             event,

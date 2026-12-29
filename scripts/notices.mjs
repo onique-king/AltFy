@@ -40,8 +40,8 @@ for (const [dir, p] of Object.entries(lock.packages)) {
   if (!dir || p.dev) continue;
   add("npm", dir.split("node_modules/").pop() + "@" + p.version, p.license, dir);
 }
-const sections = ["Windows x64 dependencies (including Rust build dependencies)", ...inventory.sort(),
-  "\nFlags", readFileSync("public/flags/LICENSE.txt", "utf8").replace(/\r/g, "").trim()];
+const sections = ["Windows x64 dependencies (including Rust build dependencies) · Зависимости Windows x64, включая сборочные пакеты Rust · Windows x64 依赖项（含 Rust 构建依赖）", ...inventory.sort(),
+  "\nFlags · Флаги · 旗帜", readFileSync("public/flags/LICENSE.txt", "utf8").replace(/\r/g, "").trim()];
 for (const [body, titles] of notices) sections.push("\n" + [...titles].sort().join("\n"), body);
 writeFileSync("NOTICES.txt", sections.join("\n").trimEnd() + "\n");
 if (missing.length) throw Error("Missing notices: " + missing.join(", "));

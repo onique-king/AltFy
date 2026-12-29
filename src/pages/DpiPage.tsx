@@ -1,3 +1,4 @@
+import { requestAdmin } from "../permissions";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -62,8 +63,11 @@ export default function DpiPage({ byedpi, setByedpi, onComponents, strategies, o
   };
   const action = async (name:string,args?:Record<string,unknown>) => {
     try {
+      if (name === "start_zapret" && !await requestAdmin("Zapret", t)) return;
       const payload = name === "start_zapret" ? { ...args, gameFilter: args?.gameFilter ?? game, ipsetFilter: args?.ipsetFilter ?? ipset } : args;
       const result = await invoke<string>(name,payload);
+      if (name === "start_zapret" || name === "stop_dpi") onEnabledChange(name === "start_zapret");
+      if (name === "start_byedpi_auto" || name === "stop_byedpi") setByedpi(name === "start_byedpi_auto");
       if (name === "repair_windivert") setDriverReport(result || t("Восстановление завершено","Repair completed"));
       notify(result || t("Готово","Done"));
     } catch(error) {
@@ -101,7 +105,20 @@ export default function DpiPage({ byedpi, setByedpi, onComponents, strategies, o
       } else if (autoSelect) onActiveChange(result.best.id);
     }).catch(error=>{ if(disposed)return; notify(String(error)); }).finally(() => { if (!disposed) setTesting(false); });
     return ()=>{ disposed=true; unlisten?.(); }; },[testing]);
-  const toggleEngine=async (engine:"zapret"|"byedpi", value:boolean)=>{if(engine==="zapret"){onEnabledChange(value);if(value) await action("start_zapret",{preset:items.find(x=>x.id===activeId)?.name||"general.bat"});else await action("stop_dpi");}else{setByedpi(value);await action(value?"start_byedpi_auto":"stop_byedpi");}};
+  const toggleEngine = async (engine: "zapret" | "byedpi", value: boolean) => {
+    if (engine === "byedpi") return action(value ? "start_byedpi_auto" : "stop_byedpi");
+    if (!value) return action("stop_dpi");
+    return action("start_zapret", { preset: items.find(item => item.id === activeId)?.name || "general.bat" });
+  };
+  const startScan = async () => {
+    try {
+      if (!await requestAdmin("Zapret", t)) return;
+      setProgress(0);
+      setTesting(true);
+    } catch (error) {
+      notify(String(error));
+    }
+  };
   const card=(label:string,icon:React.ReactNode,onClick:()=>void,active=false)=><button className={`card dpi-tile ${active?"selected":""}`} onClick={onClick}>{icon}<span>{label}</span></button>;
   const engineCard=(label:string,mark:string,on:boolean,onToggle:(value:boolean)=>void)=><div className={`card dpi-engine ${on?"selected":""}`}><span className="dpi-tile-mark">{mark}</span><span className="dpi-engine-label">{label}</span><button className={`switch ${on?"on":""}`} role="switch" aria-checked={on} aria-label={label} onClick={()=>onToggle(!on)}><span/></button></div>;
   return <section className="dpi-page items-stretch !max-w-[1040px] mx-auto">
@@ -110,7 +127,7 @@ export default function DpiPage({ byedpi, setByedpi, onComponents, strategies, o
     <div className="card dpi-test-card"><div className="dpi-test-heading"><span className="icon-box"><Sparkles size={18}/></span><span><strong>{t("Тест конфигураций","Configuration test")}</strong><small>{t("Подбор стратегии Zapret","Find a working Zapret preset")}</small></span></div>
       <label className="dpi-auto"><span>{t("Автоподбор по скорости","Auto-select by speed")}</span><button className={`switch ${autoSelect?"on":""}`} role="switch" aria-checked={autoSelect} onClick={()=>onAutoSelectChange(!autoSelect)}><span/></button></label>
       <div className="dpi-progress" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}><i style={{width:`${progress}%`}}/></div>
-      <button className="dpi-primary" disabled={testing} onClick={()=>{setProgress(0);setTesting(true);}}><Play size={15}/>{testing?t(`Сканирование ${progress}%`,`Scanning ${progress}%`):t("Начать сканирование","Start scan")}</button>
+      <button className="dpi-primary" disabled={testing} onClick={startScan}><Play size={15}/>{testing?t(`Сканирование ${progress}%`,`Scanning ${progress}%`):t("Начать сканирование","Start scan")}</button>
       {testing&&<div className="dpi-scan-live"><span>{t(`Проверяем: ${current||"…"}`,`Testing: ${current||"…"}`)}</span><b>{progress}%</b></div>}
     </div>
     <div className="dpi-tiles">{engineCard("Zapret","Z",enabled,v=>void toggleEngine("zapret",v))}{engineCard("ByeDPI","B",byedpi,v=>void toggleEngine("byedpi",v))}</div>

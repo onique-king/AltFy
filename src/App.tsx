@@ -1,3 +1,4 @@
+import { requestAdmin } from "./permissions";
 import { useTray } from "./Tray";
 import { useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -43,7 +44,7 @@ function remember(service: string, enabled: boolean) {
   catch {}
 }
 
-type DpiStatus = { running: boolean; zapret_running: boolean; byedpi_running: boolean; restore: boolean | null };
+type DpiStatus = { running: boolean; zapret_running: boolean; byedpi_running: boolean; last_zapret_enabled: boolean; last_byedpi_enabled: boolean; restore: boolean | null };
 
 export default function App() {
   useEffect(() => {
@@ -191,6 +192,7 @@ export default function App() {
     setChangingMode(true);
     vpnPollPausedUntil.current = Infinity;
     try {
+      if (vpnConnected && mode === "tun" && !await requestAdmin("TUN", t)) return;
       await saveSettings(next ?? { ...prefs, mode });
       if (!vpnConnected || !vpnServer) return;
       await invoke("disconnect_vpn");
@@ -224,13 +226,7 @@ export default function App() {
     const startedAt = Date.now();
     try {
       await flushSettings();
-      if (prefs.mode === "tun" && !await invoke<boolean>("is_elevated")) {
-        if (window.confirm(t("Для TUN нужны права администратора. Перезапустить AltFy? Для работы без повышения прав выберите системный прокси.",
-          "TUN requires administrator access. Restart AltFy? System proxy works without elevation."))) {
-          await invoke("restart_elevated");
-        }
-        return;
-      }
+      if (prefs.mode === "tun" && !await requestAdmin("TUN", t)) return;
       await invoke("connect_vpn", { id: vpnServer!.id });
       wanted.current = true;
       remember("vpn", true);
@@ -260,6 +256,10 @@ export default function App() {
     if (action === "vpn" && vpnConnected) await toggleVpn();
     if (action === "tg" && !await changeTgEnabled(!tgEnabled)) throw Error();
     if (action === "dpi") {
+      if (!dpiEnabled) {
+        const state = await invoke<DpiStatus>("get_dpi_state");
+        if (state.last_zapret_enabled && !await requestAdmin("Zapret", t)) return;
+      }
       await invoke("set_dpi_enabled", { enabled: !dpiEnabled });
       changeDpiEnabled(!dpiEnabled);
     }
@@ -282,7 +282,12 @@ export default function App() {
       let options: { game?: string; ipset?: string } = {};
       try { options = JSON.parse(localStorage.getItem("altfy-dpi-options") || "{}") ?? {}; }
       catch { /* Use engine defaults. */ }
-      await invoke("set_dpi_enabled", { enabled: true, gameFilter: options.game, ipsetFilter: options.ipset });
+      if (state.last_zapret_enabled && !await invoke<boolean>("is_elevated")) {
+        if (!state.last_byedpi_enabled) return;
+        await invoke("start_byedpi_auto");
+      } else {
+        await invoke("set_dpi_enabled", { enabled: true, gameFilter: options.game, ipsetFilter: options.ipset });
+      }
       syncDpi(await invoke<DpiStatus>("get_dpi_state"));
     })().catch(error => setToast({ id: Date.now(), message: String(error) }));
 
@@ -298,6 +303,7 @@ export default function App() {
       });
       setVpnServer(current => current?.id === vpnServer?.id ? server : current);
       if (!autoConnect || !server) return;
+      if (prefs.mode === "tun" && !await invoke<boolean>("is_elevated")) return;
       await flushSettings();
       if (!await invoke<boolean>("get_vpn_status")) await invoke("connect_vpn", { id: server.id });
       wanted.current = true;

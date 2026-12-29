@@ -17,7 +17,7 @@ pub fn is_elevated() -> bool {
     false
 }
 
-fn powershell(script: &str) -> Command {
+pub(crate) fn powershell(script: &str) -> Command {
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
     let mut cmd = Command::new(
         std::path::PathBuf::from(root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"),

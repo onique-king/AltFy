@@ -1,4 +1,4 @@
-name: Dependency checks
+name: Dependency and Windows checks
 on:
   workflow_dispatch:
   push:
@@ -11,6 +11,14 @@ on:
 permissions:
   contents: read
 jobs:
+  windows:
+    if: github.event_name != 'schedule'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
   npm:
     runs-on: ubuntu-latest
     steps:

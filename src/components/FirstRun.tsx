@@ -1,3 +1,4 @@
+import { requestAdmin } from "../permissions";
 import { useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -59,12 +60,7 @@ export default function FirstRun({ onFinish, onScan, tgEnabled, tgPending, onTg,
     setProgress({ name: t("Подготовка компонентов", "Preparing components"), progress: 0 });
     let stop: (() => void) | undefined;
     try {
-      if (!await invoke<boolean>("is_elevated")) {
-        if (window.confirm(t("Для проверки WinDivert нужны права администратора. Перезапустить AltFy?", "WinDivert requires administrator access. Restart AltFy?"))) {
-          await invoke("restart_elevated");
-        }
-        return;
-      }
+      if (canceled.current || !await requestAdmin("Zapret", t)) return;
       stop = await listen<{ name: string; progress: number }>("dpi-scan-progress", event => {
         if (!canceled.current) setProgress(event.payload);
       });

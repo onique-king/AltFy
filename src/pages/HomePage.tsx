@@ -1,3 +1,4 @@
+import { requestAdmin } from "../permissions";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
@@ -88,6 +89,14 @@ export default function HomePage({ active, motionBlur, onVpn, onVpnToggle, vpnCo
 
   const toggleDpi = async () => {
     if (!dpi && !dpiState?.has_configured_dpi) { setDpiSetupModal(true); return; }
+    if (!dpi && dpiState?.last_zapret_enabled) {
+      try {
+        if (!await requestAdmin("Zapret", t)) return;
+      } catch (error) {
+        window.dispatchEvent(new CustomEvent("altfy-toast", { detail: String(error) }));
+        return;
+      }
+    }
     dpiPollPausedUntil.current = Date.now() + 2000;
     onDpiEnabledChange(!dpi);
     setDpiState(current => current ? { ...current, running: !dpi } : current);

@@ -61,7 +61,7 @@
 </details>
 
 <details>
-<summary>Как проверить установщик 2.0.0</summary>
+<summary>Как проверить установщик 2.0.1</summary>
 
 Установщики без подписи Windows Authenticode. Сравните результат команды PowerShell для своего файла с записью в `SHA256SUMS.txt` из того же релиза.
 

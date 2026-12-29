@@ -57,6 +57,44 @@ export function Backup({ flush, restore }: Pick<Props, "flush" | "restore">) {
   </div>;
 }
 
+export function AdminSession({ flush }: Pick<Props, "flush">) {
+  const { t } = useLanguage();
+  const [elevated, setElevated] = useState<boolean>();
+  const [closing, setClosing] = useState(false);
+
+  useEffect(() => {
+    void invoke<boolean>("is_elevated").then(setElevated).catch(error => notify(String(error)));
+  }, []);
+
+  const endSession = async () => {
+    if (!window.confirm(t(
+      "Закрыть AltFy и завершить сеанс администратора? Все соединения прервутся. Откройте AltFy снова обычным способом.",
+      "Close AltFy and end the administrator session? All connections will stop. Open AltFy normally afterwards."
+    ))) return;
+    setClosing(true);
+    try {
+      await flush();
+      await invoke("tray_action", { action: "exit" });
+    } catch (error) {
+      notify(String(error));
+      setClosing(false);
+    }
+  };
+
+  if (elevated === undefined) return null;
+  return <div className="settings-row">
+    <div className="settings-copy">
+      <span>{t("Права администратора", "Administrator access")}</span>
+      <small>{elevated
+        ? t("Действуют до выхода из AltFy.", "Active until AltFy exits.")
+        : t("AltFy запущен с обычными правами.", "AltFy is running as a standard user.")}</small>
+    </div>
+    {elevated && <button type="button" className="secondary-action" disabled={closing} onClick={endSession}>
+      {t("Завершить сеанс", "End session")}
+    </button>}
+  </div>;
+}
+
 export function NetworkTools({ flush, recover }: Pick<Props, "flush" | "recover">) {
   const { t } = useLanguage();
   const [admin, setAdmin] = useState<boolean>();

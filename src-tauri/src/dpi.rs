@@ -38,7 +38,17 @@ pub async fn start_byedpi_auto(app: AppHandle) -> Result<String,String> {
         log(&app,"stdout",format!("ByeDPI preset {}/{} checked in {}ms",i+1,variants.len(),start.elapsed().as_millis()));
     }
     let strategy: &[&str] = match best { 0=>&[], 1=>&["--split=1"], 2=>&["--disorder=1"], 3=>&["--fake=1"], _=>&["--oob=1"] };
-    let mut child=Command::new(exe).args(["-i", "127.0.0.1", "-p", "10801"]).args(strategy).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e|e.to_string())?;
+    let mut command = Command::new(exe);
+    #[cfg(windows)]
+    command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    let mut child = command
+        .args(["-i", "127.0.0.1", "-p", "10801"])
+        .args(strategy)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
     pipe(&mut child, &app, "ciadpi.exe");
     *BYEDPI_PROCESS.lock().map_err(|e|e.to_string())? = Some(child);
     let address: std::net::SocketAddr = "127.0.0.1:10801".parse().map_err(|e:std::net::AddrParseError|e.to_string())?;
@@ -596,7 +606,10 @@ pub fn get_dpi_versions()->serde_json::Value{serde_json::json!({"zapret":"winws.
 #[tauri::command]
 pub async fn get_system_dns()->Result<serde_json::Value,String>{
  let script="$a=Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1; if(-not $a){throw 'Активный сетевой адаптер не найден'}; $n=Get-NetAdapter -InterfaceIndex $a.InterfaceIndex; $d=(Get-DnsClientServerAddress -InterfaceIndex $a.InterfaceIndex -AddressFamily IPv4).ServerAddresses; [pscustomobject]@{interface=$n.Name; address=($d -join ',')} | ConvertTo-Json -Compress";
- let output=Command::new("powershell").args(["-NoProfile","-NonInteractive","-Command",script]).output().await.map_err(|e|e.to_string())?;
+ let output = crate::maintenance::powershell(script)
+     .output()
+     .await
+     .map_err(|e| e.to_string())?;
  if !output.status.success(){return Err(String::from_utf8_lossy(&output.stderr).trim().into());}
  let parsed:serde_json::Value=serde_json::from_slice(&output.stdout).map_err(|e|e.to_string())?;
  let address=parsed.get("address").and_then(|v|v.as_str()).unwrap_or("").split(',').next().filter(|v|!v.is_empty());

@@ -7,7 +7,7 @@ import { useLanguage, type Language } from "../i18n/translations";
 
 import { accents, defaults, fonts, themes, type AppSettings as Settings } from "../settings";
 import LinkConverterModal from "./LinkConverterModal";
-import { Backup, NetworkTools } from "./Maintenance";
+import { AdminSession, Backup, NetworkTools } from "./Maintenance";
 import ColorWheel from "./ColorWheel";
 
 function Toggle({ label, description, checked, disabled, onChange }: { label: string; description?: string; checked: boolean; disabled?: boolean; onChange: (value: boolean) => void }) { return <div className="settings-row"><div className="settings-copy"><span>{label}</span>{description && <small>{description}</small>}</div><button type="button" className={`switch${checked ? " on" : ""}`} role="switch" disabled={disabled} style={disabled ? { opacity: 0.5, cursor: "not-allowed" } : undefined} aria-label={label} aria-checked={checked} onClick={() => onChange(!checked)}><span /></button></div>; }
@@ -276,6 +276,7 @@ export default function SettingsModal({ recover, restore, flushSettings, setting
         <section className="settings-group">
           <h3>{t("Безопасность", "Security")}</h3>
           <div className="settings-card">
+            <AdminSession flush={flushSettings} />
             <Toggle label={t("Восстанавливать VPN при запуске")} checked={settings.autoConnect}
               description={t("Если при выходе VPN был включён, AltFy подключится к последнему серверу при следующем запуске. Автоподключение при входе в Windows настраивается отдельно.")}
               onChange={value => update("autoConnect", value)} />

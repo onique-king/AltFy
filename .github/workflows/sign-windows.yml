@@ -1,0 +1,80 @@
+name: Sign Windows installers
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    if: github.repository == 'onique-king/AltFy' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+      - run: npm run tauri build -- --bundles nsis,msi
+      - name: Collect only the two installers
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid version' }
+          $bundle = 'src-tauri/target/release/bundle'
+          New-Item -ItemType Directory unsigned
+          Copy-Item -LiteralPath "$bundle/nsis/AltFy_${version}_x64-setup.exe" -Destination unsigned
+          Copy-Item -LiteralPath "$bundle/msi/AltFy_${version}_x64_en-US.msi" -Destination unsigned
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-installers
+          path: unsigned/
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    runs-on: windows-latest
+    environment: signpath
+    timeout-minutes: 90
+    steps:
+      - uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ needs.build.outputs.artifact }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 4500
+          output-artifact-directory: signed
+      - name: Verify signatures
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem signed -File)
+          if ($files.Count -ne 2 -or '.exe' -notin $files.Extension -or '.msi' -notin $files.Extension) {
+            throw 'Expected a signed EXE and MSI'
+          }
+          foreach ($file in $files) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+            if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or
+                $signature.SignerCertificate.Subject -notmatch '(?:^|,\s*)O="?SignPath Foundation"?(?:,|$)') {
+              throw "Invalid publisher, signature or timestamp on $file"
+            }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-installers
+          path: |
+            signed/*.exe
+            signed/*.msi
+          if-no-files-found: error

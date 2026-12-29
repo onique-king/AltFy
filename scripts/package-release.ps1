@@ -1,3 +1,7 @@
+param(
+    [Parameter(Mandatory)][string]$SignedDirectory
+)
+$SignedDirectory = (Resolve-Path -LiteralPath $SignedDirectory -ErrorAction Stop).Path
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)
 $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
@@ -8,10 +12,9 @@ if ($version -notmatch '^\d+\.\d+\.\d+$' -or $version -ne $config.version -or
     throw 'Check application versions'
 }
 
-$bundle = 'src-tauri/target/release/bundle'
-$exe = Get-Item -LiteralPath "$bundle/nsis/AltFy_${version}_x64-setup.exe"
-$msi = @(Get-ChildItem "$bundle/msi/AltFy_${version}_x64*.msi" -File)
-if ($msi.Count -ne 1) { throw 'Expected one MSI for this version' }
+& "$PSScriptRoot/verify-signpath.ps1" -Directory $SignedDirectory -Version $version
+$exe = Get-Item -LiteralPath "$SignedDirectory/AltFy_${version}_x64-setup.exe"
+$msi = Get-Item -LiteralPath "$SignedDirectory/AltFy_${version}_x64_en-US.msi"
 $destination = "release/$version"
 if (Test-Path -LiteralPath $destination) { throw 'Release folder already exists' }
 $publicKey = (Get-Content -Raw src-tauri/update.pub).Trim()
@@ -34,7 +37,7 @@ try {
     $env:ALTFY_SIGN_PASSWORD = $oldPassword
     $env:ALTFY_UPDATE_PUBLIC_KEY = $oldKey
 }
-Copy-Item -LiteralPath $msi[0].FullName -Destination "$destination/AltFy-x64.msi"
+Copy-Item -LiteralPath $msi.FullName -Destination "$destination/AltFy-x64.msi"
 $hashes = Get-ChildItem -LiteralPath $destination -File | Sort-Object Name | ForEach-Object {
     (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + $_.Name
 }

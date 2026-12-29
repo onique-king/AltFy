@@ -63,7 +63,7 @@
 <details>
 <summary>Как проверить установщик 2.0.1</summary>
 
-Установщики без подписи Windows Authenticode. Сравните результат команды PowerShell для своего файла с записью в `SHA256SUMS.txt` из того же релиза.
+Проверьте наличие подписи Windows Authenticode в свойствах установщика и сверьте издателя с описанием выпуска. В старых выпусках подпись может отсутствовать. Сравните результат команды PowerShell для своего файла с записью в `SHA256SUMS.txt` из того же релиза.
 
 ```powershell
 Get-FileHash .\AltFy-x64-setup.exe -Algorithm SHA256
@@ -91,4 +91,4 @@ Get-FileHash .\AltFy-x64.msi -Algorithm SHA256
 
 ---
 
-[Сборка](BUILD.md) · [Планы](ROADMAP.md) · [Лицензия MIT](LICENSE) · [Сторонние компоненты](THIRD_PARTY.md)
+[Code signing policy](RELEASING.md#code-signing-policy) · [Сборка](BUILD.md) · [Планы](ROADMAP.md) · [Лицензия MIT](LICENSE) · [Сторонние компоненты](THIRD_PARTY.md)
